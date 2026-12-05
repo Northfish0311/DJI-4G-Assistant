@@ -114,7 +114,7 @@ jobs:
           notes="${INPUT_NOTES:-docs/RELEASE-android-remote-v$version.md}"
           test -f "$notes" || { echo "Missing release notes: $notes"; exit 1; }
           cd verified-android/download
-          assets=("$apk" SHA256SUMS.txt ../screenshots/phone.png ../screenshots/tablet-layout.png)
+          assets=("$apk" SHA256SUMS.txt README-zh.md BUILD-SOURCE.txt ../screenshots/phone.png ../screenshots/tablet-layout.png)
           # Re-running must not duplicate assets: upload with --clobber after creating.
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
