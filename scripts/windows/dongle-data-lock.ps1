@@ -98,7 +98,12 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 try {
   $id = (Get-EcmDevice).InstanceId
   if ($ExpectedId -and $ExpectedId -ne $id) { throw 'changed' }
-  if ($Mode -eq 'Check') { Write-Output $id; exit 0 }
+  if ($Mode -eq 'Check') {
+    $problem = Get-ProblemCode $id
+    if ($problem -notin @(0,22)) { throw 'unsupported' }
+    [pscustomobject]@{instanceId=$id;blocked=($problem -eq 22)} | ConvertTo-Json -Compress
+    exit 0
+  }
   $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
   if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     $argsLine = '-NoProfile -ExecutionPolicy Bypass -File "{0}" -Mode {1} -ExpectedId "{2}"' -f $PSCommandPath,$Mode,$id

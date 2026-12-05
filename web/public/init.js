@@ -10,6 +10,26 @@ async function refreshDefaultRoute() {
     state.routeKind = data.ok ? (data.kind || "unknown") : "";
   } catch { state.routeNames = null; state.routeKind = ""; }
   finally { state.routeReading = false; renderDefaultRoute(); }
+  if (window.dongleRouting && !state.lockStatusReading) {
+    state.lockStatusReading = true;
+    try {
+      const status = await window.dongleRouting.status();
+      state.dongleLockState = status?.code === 0 ? !!status.blocked : status?.code === 10 ? "absent" : null;
+    } catch { state.dongleLockState = null; }
+    finally { state.lockStatusReading = false; renderDongleLockState(); }
+  }
+}
+function renderDongleLockState() {
+  const element = document.querySelector("#dongleDataLockState");
+  if (!element) return;
+  const stateKey = state.dongleLockState === true ? "lockStatusBlocked"
+    : state.dongleLockState === false ? "lockStatusAllowed"
+      : state.dongleLockState === "absent" ? "lockStatusAbsent" : "lockStatusUnknown";
+  element.dataset.i18n = stateKey;
+  element.textContent = t(stateKey);
+  const blocked = state.dongleLockState === true, allowed = state.dongleLockState === false;
+  document.querySelector("#blockDataBtn").disabled = state.busy || state.routeWriting || blocked;
+  document.querySelector("#unblockDataBtn").disabled = state.busy || state.routeWriting || allowed;
 }
 setInterval(refreshDefaultRoute, 15000);
 if (window.dongleRouting) {
@@ -32,7 +52,7 @@ if (window.dongleRouting) {
           setTimeout(refreshDefaultRoute, 12500);
         }
       } catch { report("routeResult21"); }
-      finally { state.routeWriting = false; buttons.forEach(b => {b.disabled = !!state.busy;}); }
+      finally { state.routeWriting = false; buttons.forEach(b => {b.disabled = !!state.busy;}); await refreshDefaultRoute(); }
     });
   }
 }

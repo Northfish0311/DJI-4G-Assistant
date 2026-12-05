@@ -30,16 +30,31 @@ function preferenceHandler({windowFor, origin, confirm, changed = () => {}, run 
       } catch { return false; }
     };
     const lock = ["Block","Unblock"].includes(mode);
-    if (!trusted() || !(lock || ["Prefer","Restore"].includes(mode))) return 21;
+    if (!trusted() || !(lock || ["Prefer","Restore","Status"].includes(mode))) return 21;
     if (running) return 19;
     running = true;
     try {
+      if (mode === "Status") {
+        const result = await run("CheckLock");
+        if (result.code) return {code:result.code};
+        let status;
+        try { status = JSON.parse(result.guid); } catch { return {code:21}; }
+        if (!status || !/^USB\\VID_2C7C&PID_0125&MI_04\\[a-z\d&._-]+$/i.test(status.instanceId) || typeof status.blocked !== "boolean" || !trusted()) return {code:21};
+        return {code:0, blocked:status.blocked};
+      }
       const check = await run(lock ? "CheckLock" : "Check");
       if (check.code) return check.code;
+      let deviceId = check.guid;
+      if (lock) {
+        let status;
+        try { status = JSON.parse(check.guid); } catch { return 21; }
+        if (!status || typeof status.blocked !== "boolean") return 21;
+        deviceId = status.instanceId;
+      }
       const idPattern = lock ? /^USB\\VID_2C7C&PID_0125&MI_04\\[a-z\d&._-]+$/i : guidPattern;
-      if (!idPattern.test(check.guid) || !trusted()) return 21;
+      if (!idPattern.test(deviceId) || !trusted()) return 21;
       if (!await confirm(windowFor(), mode, language === "zh") || !trusted()) return 15;
-      const {code} = await run(mode, check.guid);
+      const {code} = await run(mode, deviceId);
       if (code === 0) await changed();
       return code;
     } catch { return 21; }

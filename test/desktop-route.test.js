@@ -6,13 +6,20 @@ test("data lock pins the ECM device instance even when restoring a disabled NIC"
   const target="USB\\VID_2C7C&PID_0125&MI_04\\EXAMPLE";
   for (const mode of ["Block","Unblock"]) {
     const seen=[];
-    const h=harness({run:async(...args)=>{seen.push(args);return {code:0,guid:target};}});
+    const h=harness({run:async(...args)=>{seen.push(args);return {code:0,guid:JSON.stringify({instanceId:target,blocked:mode==="Block"})};}});
     assert.equal(await h.handler(h.event,mode),0);
     assert.deepEqual(seen,[["CheckLock"],[mode,target]]);
     const invalid=harness();
     assert.equal(await invalid.handler(invalid.event,mode),21);
     assert.deepEqual(invalid.ops,[["CheckLock"]]);
   }
+});
+test("data lock status is read-only and reports the current adapter state",async()=>{
+  const target="USB\\VID_2C7C&PID_0125&MI_04\\EXAMPLE";
+  const seen=[];
+  const h=harness({run:async(...args)=>{seen.push(args);return {code:0,guid:JSON.stringify({instanceId:target,blocked:true})};}});
+  assert.deepEqual(await h.handler(h.event,"Status"),{code:0,blocked:true});
+  assert.deepEqual(seen,[["CheckLock"]]);
 });
 test("Windows ECM lock fixtures", {skip:process.platform!=="win32"},()=>{
   const r=spawnSync("powershell",["-NoProfile","-ExecutionPolicy","Bypass","-File",path.join(__dirname,"fixtures","dongle-data-lock.ps1")],{encoding:"utf8",windowsHide:true,timeout:20000});
