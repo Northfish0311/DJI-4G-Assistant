@@ -70,3 +70,18 @@ test("an unknown state never claims protection and leaves actions alone", () => 
   assert.equal(nodes["#blockDataBtn"].disabled, false);
   assert.equal(nodes["#unblockDataBtn"].disabled, false);
 });
+
+test("SMS serial check requires an OK response and distinguishes storage details", () => {
+  const {context} = harness({});
+  vm.runInContext(extract("smsPortCheckKey"), context, {filename: "init.js"});
+  assert.equal(context.smsPortCheckKey({httpOk:true, data:{ok:true, stdout:'+CPMS: "MT",1,23\r\nOK'}}), "smsPortCheckReady");
+  assert.equal(context.smsPortCheckKey({httpOk:true, data:{ok:true, stdout:"OK"}}), "smsPortCheckNoStorage");
+  assert.equal(context.smsPortCheckKey({httpOk:false, data:{ok:true, stdout:'+CPMS: "MT",1,23'}}), "smsPortCheckFailed");
+});
+
+test("SMS serial check uses only the read-only CPMS query", () => {
+  const source = extract("requestSmsPortCheck");
+  assert.ok(source.includes('JSON.stringify({command:"AT+CPMS?"})'));
+  assert.match(source, /AbortSignal\.timeout\(35000\)/);
+  assert.doesNotMatch(source, /AT\+CMGL|AT\+CMGR|AT\+CMGD/);
+});

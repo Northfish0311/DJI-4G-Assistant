@@ -33,10 +33,45 @@ function renderDongleLockState() {
   document.querySelector("#blockDataBtn").disabled = state.busy || state.routeWriting || blocked || absent;
   document.querySelector("#unblockDataBtn").disabled = state.busy || state.routeWriting || allowed || absent;
 }
+function smsPortCheckKey(result) {
+  if (!result?.httpOk || result.data?.ok !== true) return "smsPortCheckFailed";
+  return /\+CPMS:/i.test(String(result.data.stdout || "")) ? "smsPortCheckReady" : "smsPortCheckNoStorage";
+}
+async function requestSmsPortCheck() {
+  const port = state.atPort || portInput.value.trim();
+  const result = document.querySelector("#smsPortCheckResult");
+  const show = key => { result.dataset.i18n = key; result.textContent = t(key); };
+  if (!/^COM\d+$/i.test(port)) { show("smsPortCheckNoAt"); return; }
+  show("smsPortCheckWorking");
+  try {
+    const response = await fetch(`/api/at?port=${encodeURIComponent(port)}`, {
+      method: "POST",
+      headers: apiHeaders({"content-type":"application/json"}),
+      body: JSON.stringify({command:"AT+CPMS?"}),
+      signal: AbortSignal.timeout(35000),
+    });
+    const data = await response.json();
+    show(smsPortCheckKey({httpOk:response.ok, data}));
+  } catch (error) {
+    show(error?.name === "TimeoutError" || error?.name === "AbortError" ? "smsPortCheckTimeout" : "smsPortCheckFailed");
+  }
+}
 setInterval(refreshDefaultRoute, 15000);
 if (window.dongleRouting) {
   const panel = document.querySelector("#routePreferenceActions");
   panel.hidden = false;
+  document.querySelector("#checkSmsPortBtn").addEventListener("click", async () => {
+    if (state.busy || state.routeWriting || state.confirming) return;
+    state.routeWriting = true;
+    const buttons = panel.querySelectorAll("button");
+    buttons.forEach(button => {button.disabled = true;});
+    try { await requestSmsPortCheck(); }
+    finally {
+      state.routeWriting = false;
+      buttons.forEach(button => {button.disabled = !!state.busy;});
+      await refreshDefaultRoute();
+    }
+  });
   for (const [id, method] of [["preferWifiBtn","preferWifi"], ["restoreRouteBtn","restore"], ["blockDataBtn","block"], ["unblockDataBtn","unblock"]]) {
     document.getElementById(id).addEventListener("click", async () => {
       if (state.busy || state.routeWriting || state.confirming) return;
@@ -52,6 +87,7 @@ if (window.dongleRouting) {
         if (code === 0) {
           await refreshDefaultRoute();
           setTimeout(refreshDefaultRoute, 12500);
+          if (method === "block" || method === "unblock") await requestSmsPortCheck();
         }
       } catch { report("routeResult21"); }
       finally { state.routeWriting = false; buttons.forEach(b => {b.disabled = !!state.busy;}); await refreshDefaultRoute(); }
