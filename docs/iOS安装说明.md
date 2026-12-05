@@ -2,11 +2,16 @@
 
 **日常使用推荐 Safari，不用签名或安装 App。** 模块插在 Windows，打开助手并保持运行。iPhone/iPad 连到同一可信 Wi-Fi，在 Safari 输入电脑助手「系统」页显示的局域网地址（含端口），按提示输入控制密码。不要输入手机自己的 `127.0.0.1`。
 
-**想试原生 App：** [打开 iOS 远程版 1.0.2 发布页](https://github.com/Northfish0311/DJI-4G-Assistant/releases/tag/ios-remote-v1.0.2)。真机选 `DJI-4G-Assistant-iOS-Unsigned.ipa`，最低 iOS/iPadOS 16；下载后不能直接点开安装，需要按下文自行签名。`Simulator.zip` 仅供 Mac 模拟器。**目前没有公开 TestFlight 邀请链接。**
+**想试原生 App：** [打开 iOS 远程版 1.0.3 发布页](https://github.com/Northfish0311/DJI-4G-Assistant/releases/tag/ios-remote-v1.0.3)。真机选 `DJI-4G-Assistant-iOS-Unsigned.ipa`，最低 iOS/iPadOS 16；下载后不能直接点开安装，需要按下文自行签名。`Simulator.zip` 仅供 Mac 模拟器。**目前没有公开 TestFlight 邀请链接。**
 
 两种方式都管理插在 Windows 上的模块，不是手机或平板的 USB 直插管理版。
 
-## v1.0.2 改进
+## v1.0.3 更新
+
+- **前后台搜索恢复：** App 进入后台或非活跃状态时暂停 Bonjour 搜索；回到前台后重新搜索电脑，减少显示过期搜索状态的情况。
+- 不新增权限、不改变配对密码存储和 Windows 端模块控制方式。
+
+## v1.0.2 历史改进
 
 - 管理页由所连接的 Windows 助手提供；升级电脑端并重新连接即可加载对应页面。只有配对页由原生 iOS 客户端提供。
 - 在正常页面点“更多 → 重新载入”会先确认，提醒未发送短信和未保存输入将丢失；取消就留在原页面。正常切回 App 不主动刷新页面。
@@ -51,7 +56,7 @@ Apple 要求 iPhone/iPad App 必须经过有效代码签名。仓库没有保存
 
 以下仅为实验性远程客户端的签名测试步骤；完成安装后仍需 Windows 主机。可使用 [Sideloadly 官方网站](https://sideloadly.io/)提供的 Windows 工具，用自己的 Apple ID 给未签名 IPA 签名：
 
-1. 从 [Releases](https://github.com/Northfish0311/DJI-4G-Assistant/releases/tag/ios-remote-v1.0.2) 下载 `DJI-4G-Assistant-iOS-Unsigned.ipa`。
+1. 从 [Releases](https://github.com/Northfish0311/DJI-4G-Assistant/releases/tag/ios-remote-v1.0.3) 下载 `DJI-4G-Assistant-iOS-Unsigned.ipa`。
 2. 确认拿到的是 `Unsigned.ipa`，不是 `Simulator.zip`（那个只能跑在 Mac 的模拟器里）。
 3. 从 [Sideloadly 官网](https://sideloadly.io/)下载安装工具，不要使用网盘或第三方修改版。
 4. Windows 上还需要安装 iTunes（提供 Apple 设备驱动），装好后用 USB 线连接 iPhone/iPad，在设备上选择“信任此电脑”。

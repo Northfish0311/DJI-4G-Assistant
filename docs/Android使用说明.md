@@ -2,7 +2,7 @@
 
 **在安卓手机上使用，不用下载 APK。** 把模块插在 Windows 电脑上，打开助手并保持运行。手机连到同一可信 Wi-Fi，在浏览器输入助手「系统」页显示的**局域网地址和端口**，按提示输入控制密码。不要用手机访问 `127.0.0.1`，那是手机自己。
 
-**想用 App 扫码配对？** Android 7.0 及以上可[下载 0.2.0 测试版 APK](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/android-remote-v0.2.0/DJI-4G-Remote-Android-0.2.0-test.apk)。只下载 `.apk` 文件；源码 ZIP 不能装到手机上。已装 0.2.0 的用户可直接在 App 内连接 Windows 助手，不必重装。
+**想用 App 扫码配对？** Android 7.0 及以上可[下载 0.2.1 测试版 APK](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/android-remote-v0.2.1/DJI-4G-Remote-Android-0.2.1-test.apk)。只下载 `.apk` 文件；源码 ZIP 不能装到手机上。已装 0.2.1 的用户可直接在 App 内连接 Windows 助手，不必重装。
 
 ## 它做什么
 
@@ -14,7 +14,7 @@
 
 ### 配对后的管理页面
 
-先退出电脑端旧版，再安装 [Windows 最新版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/latest)。打开助手后，在安卓 0.2.0 App 里重新连接电脑即可加载新版页面，无需重新安装 APK。重新连接会重新加载网页，请先处理未发送的草稿；此操作不会发送短信或切换套餐。
+先退出电脑端旧版，再安装 [Windows 最新版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/latest)。打开助手后，在安卓 0.2.1 App 里重新连接电脑即可加载新版页面，无需重新安装 APK。重新连接会重新加载网页，请先处理未发送的草稿；此操作不会发送短信或切换套餐。
 
 - 手机底部提供“概览、eSIM、短信、电话、更多”；网络、AT 工具、系统和语言切换位于“更多”。平板使用左侧导航。
 - 概览优先显示运营商、制式、SIM 和信号。USB、串口、网络详情及温度可展开“设备详情”查看。
@@ -26,7 +26,12 @@
 
 上述布局使用示例数据检查手机、平板、中英文及原有桌面页面，不调用真实模块、不发送短信、不切换套餐。浏览器截图不是安卓真机软键盘或通话测试。不代表增加了新的卡片兼容性，也不代表真实手机读卡验证。仅支持标准入口和已适配厂商入口，未知私有入口不猜、不自动切换，读不到会明确提示。
 
-## 0.2.0 更新了什么
+## 0.2.1 更新了什么
+
+- **前后台搜索恢复：** 如果局域网搜索电脑时切到其他 App 或锁屏，扫描会暂停；回到本 App 后自动继续这次搜索。不在搜索时切回 App 不会擅自开始搜索。
+- 不新增系统权限、不直接操作模块；扫码、手动配对和 Windows 端授权逻辑保持不变。
+
+## 0.2.0 历史更新
 
 以下为 **0.2.0** 的历史变化；旧 0.1.0 安装包不会自动获得这些改进：
 
@@ -36,9 +41,9 @@
 - **保留输入：** 切到其他 App 再回来，只要系统没有回收 App，就不会自动刷新正常页面。主动重载或更换电脑前仍会确认。未发送短信、激活码等草稿只在当前页面中临时保留；退出 App 或被系统回收后，未保存的输入可能丢失。
 - **有限重连：** 仅管理网页加载失败时，按 1、2、4 秒等待后尝试重新加载，最多三次。密码失效等授权错误不会自动重试。不会重新发送短信、下载或切换套餐等写操作。
 
-### 历史测试与本次发布来源
+### 0.2.0 历史测试与来源
 
-下列测试数字来自[此前的配对修复验证](https://github.com/Northfish0311/DJI-4G-Assistant/actions/runs/36574440703)。当前公开 APK 来自[这次构建](https://github.com/Northfish0311/DJI-4G-Assistant/actions/runs/43723634398)；[发布页](https://github.com/Northfish0311/DJI-4G-Assistant/releases/tag/android-remote-v0.2.0)的 `BUILD-SOURCE.txt` 记录了源码提交 `9de0aeb` 和构建地址。
+下列测试数字和构建地址是 **0.2.0 历史版本**的记录：[此前的配对修复验证](https://github.com/Northfish0311/DJI-4G-Assistant/actions/runs/36574440703)；[0.2.0 发布页](https://github.com/Northfish0311/DJI-4G-Assistant/releases/tag/android-remote-v0.2.0)的 `BUILD-SOURCE.txt` 记录了该版源码提交 `9de0aeb`。
 
 - 安卓编译成功，11 项单元测试通过；静态检查为 0 错误、8 条警告，仍有警告待后续整理。
 - Android 14 模拟器的 7 项运行测试全部通过：三台电脑的加密保存与单独删除、旧格式迁移、密文损坏恢复、密钥丢失恢复、返回 App 保留输入、授权错误不重试、连续服务错误最多重试三次。
@@ -51,7 +56,7 @@
 
 ## 安装和配对
 
-1. 在安卓手机上[下载测试版 APK](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/android-remote-v0.2.0/DJI-4G-Remote-Android-0.2.0-test.apk)，或者在电脑下载后传到手机。如只想使用浏览器，不必安装。
+1. 在安卓手机上[下载测试版 APK](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/android-remote-v0.2.1/DJI-4G-Remote-Android-0.2.1-test.apk)，或者在电脑下载后传到手机。如只想使用浏览器，不必安装。
 2. 点开 APK 安装。如系统询问，只允许本次使用的浏览器或文件管理器「安装未知应用」，装完可关闭该权限；不用关闭安全扫描。
 3. 打开 Windows 助手，模块留在电脑上。两台设备连接同一可信局域网。
 4. 安卓 App 点击“扫描配对码”，扫描 Windows 顶部“连接手机 / 平板”里的二维码。也可填写电脑的局域网地址和配对密码。
@@ -63,7 +68,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `DJI-4G-Remote-Android-0.2.0-test.apk` | 手机或平板安装这个文件；调试签名测试版，不是应用商店正式版 |
+| `DJI-4G-Remote-Android-0.2.1-test.apk` | 手机或平板安装这个文件；调试签名测试版，不是应用商店正式版 |
 | `SHA256SUMS.txt` | 安装包完整性校验，不用安装 |
 | `BUILD-SOURCE.txt` | 源码提交和构建地址，用来确认包来自哪次更新 |
 | `phone.png` / `tablet-layout.png` | 配对页的模拟器截图，不是安装包 |

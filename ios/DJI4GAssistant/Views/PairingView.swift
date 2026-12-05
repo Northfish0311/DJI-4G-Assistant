@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PairingView: View {
     @EnvironmentObject private var pairingStore: PairingStore
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var discovery = BonjourDiscovery()
     @State private var showingScanner = false
     @State private var showingManual = false
@@ -77,6 +78,14 @@ struct PairingView: View {
         .onAppear {
             if !ProcessInfo.processInfo.arguments.contains("-UIScreenshotMode") {
                 discovery.start()
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            guard !ProcessInfo.processInfo.arguments.contains("-UIScreenshotMode") else { return }
+            if phase == .active {
+                discovery.start()
+            } else {
+                discovery.stop()
             }
         }
         .onDisappear {

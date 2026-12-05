@@ -72,7 +72,9 @@ jobs:
       - name: Package test download
         run: |
           mkdir -p android/download
-          cp android/app/build/outputs/apk/debug/app-debug.apk android/download/DJI-4G-Remote-Android-0.2.0-test.apk
+          version=$(sed -n "s/^[[:space:]]*versionName[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" android/app/build.gradle | head -n 1)
+          test -n "$version"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "android/download/DJI-4G-Remote-Android-${version}-test.apk"
           cp docs/Android使用说明.md android/download/README-zh.md
           printf 'Commit: %s\nBuild: %s/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > android/download/BUILD-SOURCE.txt
           printf 'Package-only: %s\n' '${{ inputs.package_only == true }}' >> android/download/BUILD-SOURCE.txt

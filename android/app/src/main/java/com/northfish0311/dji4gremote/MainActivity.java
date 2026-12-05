@@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
     private List<JSONObject> savedPairings = new ArrayList<>();
     private boolean vaultUnreadable;
     private boolean started;
+    private boolean resumeDiscoveryOnStart;
     private boolean retryableFailure;
     private long pageLoad;
     private ComputerDiscovery discovery;
@@ -78,12 +79,14 @@ public final class MainActivity extends Activity {
         super.onStart();
         started = true;
         startNetworkMonitor();
+        if (resumeDiscoveryOnStart && web == null && !connecting) startDiscovery();
         if (loadFailed && retryableFailure) scheduleReconnect();
     }
 
     @Override protected void onStop() {
         started = false;
         cancelReconnect();
+        resumeDiscoveryOnStart = discoverButton != null && !discoverButton.isEnabled() && web == null && !connecting;
         discovery.stop();
         if (discoverButton != null) discoverButton.setEnabled(!connecting);
         stopNetworkMonitor();
@@ -276,7 +279,8 @@ public final class MainActivity extends Activity {
             }).show();
     }
     private void startDiscovery() {
-        if (connecting) return;
+        if (connecting || !started || discoverButton == null) return;
+        resumeDiscoveryOnStart = false;
         discoverButton.setEnabled(false);
         status.setText("正在搜索局域网电脑…");
         discovery.start((computers, error) -> {
