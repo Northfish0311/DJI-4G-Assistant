@@ -28,8 +28,10 @@ function renderDongleLockState() {
   element.dataset.i18n = stateKey;
   element.textContent = t(stateKey);
   const blocked = state.dongleLockState === true, allowed = state.dongleLockState === false;
-  document.querySelector("#blockDataBtn").disabled = state.busy || state.routeWriting || blocked;
-  document.querySelector("#unblockDataBtn").disabled = state.busy || state.routeWriting || allowed;
+  // Without a supported adapter neither action can succeed, so do not offer them.
+  const absent = state.dongleLockState === "absent";
+  document.querySelector("#blockDataBtn").disabled = state.busy || state.routeWriting || blocked || absent;
+  document.querySelector("#unblockDataBtn").disabled = state.busy || state.routeWriting || allowed || absent;
 }
 setInterval(refreshDefaultRoute, 15000);
 if (window.dongleRouting) {
