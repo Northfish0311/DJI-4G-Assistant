@@ -1362,6 +1362,10 @@ function handleRequestError(req, res, error) {
 
 async function handleApi(req, res, url) {
   if (url.pathname === "/api/health") {
+    // Anyone on the LAN can reach this without the password, so the unauthenticated answer
+    // carries only what the page needs to decide whether to ask for it. The machine name and
+    // the LAN addresses stay behind the password.
+    const authorized = isAuthorized(req);
     sendJson(res, 200, {
       ok: true,
       name: "DJI 4G Assistant for Windows",
@@ -1370,22 +1374,23 @@ async function handleApi(req, res, url) {
       // guessing from a failed request why the page and the server disagree.
       apiVersion: CONSOLE_API_VERSION,
       time: new Date().toISOString(),
-      host: os.hostname(),
-      ...consoleAddresses(),
+      ...(authorized ? {host: os.hostname(), ...consoleAddresses()} : {}),
       authRequired: Boolean(consoleToken),
       ...featureFlags(),
     });
     return;
   }
 
-  if (loginBlocked(req)) {
-    res.setHeader("retry-after", String(Math.ceil(LOGIN_WINDOW_MS / 1000)));
-    sendJson(res, 429, { ok: false, error: "Too many failed attempts. Wait a minute and try again." });
-    return;
-  }
+  // Check the password before the throttle so a correct one always works: the lockout is
+  // meant to slow guessing, and it should not make the owner wait a minute after a few typos.
   const authorized = isAuthorized(req);
   if (requestToken(req)) noteLogin(req, authorized);
   if (!authorized) {
+    if (loginBlocked(req)) {
+      res.setHeader("retry-after", String(Math.ceil(LOGIN_WINDOW_MS / 1000)));
+      sendJson(res, 429, { ok: false, error: "Too many failed attempts. Wait a minute and try again." });
+      return;
+    }
     sendJson(res, 401, {
       ok: false,
       error: "Unauthorized",

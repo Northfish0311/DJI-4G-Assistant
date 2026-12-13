@@ -43,11 +43,26 @@ test("the password is only accepted in a header", async () => {
   assert.notEqual((await get("/api/pairing", { "x-console-token": TOKEN })).status, 401);
 });
 
-test("repeated wrong passwords are throttled, and a correct one still resets the count", async () => {
-  for (let i = 0; i < 5; i += 1) await get("/api/pairing", { "x-console-token": "wrong" + i });
-  assert.notEqual((await get("/api/pairing", { "x-console-token": TOKEN })).status, 429);
+test("repeated wrong passwords are throttled without locking out the owner", async () => {
   for (let i = 0; i < 20; i += 1) await get("/api/pairing", { "x-console-token": "wrong" + i });
-  const blocked = await get("/api/pairing", { "x-console-token": TOKEN });
-  assert.equal(blocked.status, 429);
-  assert.ok(blocked.headers.get("retry-after"));
+  const stillWrong = await get("/api/pairing", { "x-console-token": "wrong-final" });
+  assert.equal(stillWrong.status, 429);
+  assert.ok(stillWrong.headers.get("retry-after"));
+  // The lockout slows guessing; it must not make the owner wait after a few typos.
+  assert.notEqual((await get("/api/pairing", { "x-console-token": TOKEN })).status, 429);
+  // A successful login clears the counter, so the next mistake is a plain 401 again.
+  assert.equal((await get("/api/pairing", { "x-console-token": "wrong-again" })).status, 401);
+});
+
+test("health stays readable without the password but hides the machine details", async () => {
+  const anonymous = await (await get("/api/health")).json();
+  assert.equal(anonymous.ok, true);
+  assert.equal(anonymous.authRequired, true);
+  assert.equal(anonymous.host, undefined);
+  assert.equal(anonymous.primaryUrl, undefined);
+  assert.equal(anonymous.urls, undefined);
+
+  const authorized = await (await get("/api/health", { "x-console-token": TOKEN })).json();
+  assert.equal(typeof authorized.host, "string");
+  assert.ok(Array.isArray(authorized.urls));
 });
