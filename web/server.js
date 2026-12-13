@@ -2,7 +2,9 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const fs = require("fs");
-const { createHash } = require("crypto");
+const crypto = require("crypto");
+const zlib = require("zlib");
+const { createHash } = crypto;
 const { spawn } = require("child_process");
 const QRCode = require("qrcode");
 const { Bonjour } = require("bonjour-service");
@@ -76,6 +78,7 @@ const dataRoot = path.resolve(process.env.ROAMDOCK_DATA_ROOT || root);
 const publicDir = path.join(__dirname, "public");
 const port = Number(process.env.PORT || 8787);
 let detectedAtPort = "";
+let boundPort = null;
 let host = process.env.HOST || "127.0.0.1";
 let consoleToken = process.env.CONSOLE_TOKEN || "";
 const {startReader, createNoticeGate} = require("./sms-notices");
@@ -195,7 +198,7 @@ function stopBonjour() {
 
 function sendJson(res, status, body) {
   if (res.destroyed || res.writableEnded) return;
-  const data = Buffer.from(JSON.stringify(body, null, 2), "utf8");
+  const data = Buffer.from(JSON.stringify(body), "utf8");
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "content-length": data.length,
@@ -204,36 +207,87 @@ function sendJson(res, status, body) {
   res.end(data);
 }
 
-function sendFile(res, filePath) {
+// The console pages are a few hundred KB of static text. Keep each file in memory with
+// its compressed forms and revalidate by size and modification time, so a page opened
+// again costs one 304 instead of the whole bundle, and an upgrade is never served stale.
+const staticCache = new Map();
+const staticTypes = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+};
+
+function sendFile(req, res, filePath) {
   const ext = path.extname(filePath).toLowerCase();
-  const types = {
-    ".html": "text/html; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".js": "text/javascript; charset=utf-8",
-  };
-
-  fs.readFile(filePath, (error, data) => {
+  const notFound = () => {
     if (res.destroyed || res.writableEnded) return;
-    if (error) {
-      res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-      res.end("Not found");
-      return;
-    }
-
-    res.writeHead(200, {
-      "content-type": types[ext] || "application/octet-stream",
-      "cache-control": "no-store",
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Not found");
+  };
+  fs.stat(filePath, (statError, stat) => {
+    if (statError || !stat.isFile()) return notFound();
+    let entry = staticCache.get(filePath);
+    const finish = () => {
+      if (res.destroyed || res.writableEnded) return;
+      const headers = { "content-type": staticTypes[ext] || "application/octet-stream", "cache-control": "no-cache", etag: entry.etag, vary: "accept-encoding" };
+      if (req.headers["if-none-match"] === entry.etag) { res.writeHead(304, headers); res.end(); return; }
+      const accepted = String(req.headers["accept-encoding"] || "");
+      const textual = ext in staticTypes;
+      const encoding = textual && /\bbr\b/.test(accepted) ? "br" : textual && /\bgzip\b/.test(accepted) ? "gzip" : "";
+      if (encoding && !entry[encoding]) entry[encoding] = encoding === "br"
+        ? zlib.brotliCompressSync(entry.data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } })
+        : zlib.gzipSync(entry.data, { level: 9 });
+      const body = encoding ? entry[encoding] : entry.data;
+      if (encoding) headers["content-encoding"] = encoding;
+      headers["content-length"] = body.length;
+      res.writeHead(200, headers);
+      res.end(req.method === "HEAD" ? undefined : body);
+    };
+    if (entry && entry.mtimeMs === stat.mtimeMs && entry.size === stat.size) return finish();
+    fs.readFile(filePath, (error, data) => {
+      if (error) return notFound();
+      entry = { mtimeMs: stat.mtimeMs, size: stat.size, data, etag: `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"` };
+      staticCache.set(filePath, entry);
+      finish();
     });
-    res.end(data);
   });
 }
 
-function requestToken(req, url) {
-  return req.headers["x-console-token"] || url.searchParams.get("token") || "";
+// Defence in depth for a page that can send SMS and place calls: no framing, no sniffing,
+// and no script or style that is not served by this console itself.
+const securityHeaders = {
+  "content-security-policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+};
+
+// A wrong password costs one comparison, so cap how fast a single address can guess.
+const failedLogins = new Map();
+const LOGIN_WINDOW_MS = 60000, LOGIN_MAX_FAILURES = 20;
+function loginBlocked(req) {
+  const entry = failedLogins.get(req.socket.remoteAddress);
+  return Boolean(entry && Date.now() - entry.since < LOGIN_WINDOW_MS && entry.count >= LOGIN_MAX_FAILURES);
+}
+function noteLogin(req, ok) {
+  const address = req.socket.remoteAddress, now = Date.now();
+  if (ok) { failedLogins.delete(address); return; }
+  const entry = failedLogins.get(address);
+  if (!entry || now - entry.since >= LOGIN_WINDOW_MS) failedLogins.set(address, { since: now, count: 1 });
+  else entry.count += 1;
+  if (failedLogins.size > 500) for (const [key, value] of failedLogins) if (now - value.since >= LOGIN_WINDOW_MS) failedLogins.delete(key);
 }
 
-function isAuthorized(req, url) {
-  return !consoleToken || requestToken(req, url) === consoleToken;
+// The password is only accepted in a header. A token in the query string would end up
+// in browser history, proxy logs and screenshots; it is read once by the page at launch.
+function requestToken(req) {
+  return req.headers["x-console-token"] || "";
+}
+
+function isAuthorized(req) {
+  if (!consoleToken) return true;
+  const supplied = Buffer.from(String(requestToken(req))), expected = Buffer.from(consoleToken);
+  return supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
 }
 
 function runPowerShell(args, timeoutMs = 45000) {
@@ -1308,7 +1362,14 @@ async function handleApi(req, res, url) {
     return;
   }
 
-  if (!isAuthorized(req, url)) {
+  if (loginBlocked(req)) {
+    res.setHeader("retry-after", String(Math.ceil(LOGIN_WINDOW_MS / 1000)));
+    sendJson(res, 429, { ok: false, error: "Too many failed attempts. Wait a minute and try again." });
+    return;
+  }
+  const authorized = isAuthorized(req);
+  if (requestToken(req)) noteLogin(req, authorized);
+  if (!authorized) {
     sendJson(res, 401, {
       ok: false,
       error: "Unauthorized",
@@ -2399,6 +2460,7 @@ $items | ConvertTo-Json -Depth 4 -Compress
 }
 
 const server = http.createServer((req, res) => {
+  for (const [name, value] of Object.entries(securityHeaders)) res.setHeader(name, value);
   let url;
   try { url = new URL(req.url, "http://localhost"); }
   catch { handleRequestError(req, res, new RequestError(400, "INVALID_URL", "Invalid request URL.", true)); return; }
@@ -2410,7 +2472,7 @@ const server = http.createServer((req, res) => {
 
   const requestPath = url.pathname === "/" ? "/index.html" : url.pathname;
   if (requestPath === "/vendor/lucide.js") {
-    sendFile(res, path.join(path.dirname(require.resolve("lucide")), "../umd/lucide.min.js"));
+    sendFile(req, res, path.join(path.dirname(require.resolve("lucide")), "../umd/lucide.min.js"));
     return;
   }
   const resolved = path.resolve(publicDir, `.${requestPath}`);
@@ -2420,7 +2482,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  sendFile(res, resolved);
+  sendFile(req, res, resolved);
 });
 
 server.on("close", stopBonjour);
@@ -2431,8 +2493,8 @@ function startServer() {
   return new Promise((resolve, reject) => {
     const onError = (error) => reject(error);
     server.once("error", onError);
-    server.listen(server.lastPort || port, host, () => {
-      server.lastPort = server.address().port;
+    server.listen(boundPort ?? port, host, () => {
+      boundPort = server.address().port;
       server.off("error", onError);
       startBonjour();
       const access = consoleAddresses();
