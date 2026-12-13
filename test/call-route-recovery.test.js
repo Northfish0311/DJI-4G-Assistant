@@ -80,6 +80,7 @@ test("live audio validates firmware and call state without a slow Windows PnP in
       voicePnpStatus: async () => { throw new Error("Full Windows inventory cannot run on the connected-call path"); },
       sendJson: (_res, code, data) => { status = code; reply = data; },
     });
+    vm.runInContext(serverSource.slice(serverSource.indexOf("function featureLocked("), serverSource.indexOf("// Defence in depth")), context);
     await vm.runInContext("(async function(req,res,url){" + handler + "})", context)({ method: "POST" }, {}, { pathname: "/api/voice-route-start" });
     assert.deepEqual(Array.from(commands[0]), ["AT+GMR", "AT+CLCC"]);
     assert.equal(starts, firmware === "QDC507GLEFM21" ? 1 : 0);

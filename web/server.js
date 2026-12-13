@@ -253,6 +253,31 @@ function sendFile(req, res, filePath) {
   });
 }
 
+// Every risky action sits behind an ALLOW_* switch; answer 403 in one place.
+function featureLocked(res, flag, message) {
+  if (process.env[flag] === "1") return false;
+  sendJson(res, 403, { ok: false, error: message });
+  return true;
+}
+
+const FEATURE_FLAGS = {
+  dangerousAtEnabled: "ALLOW_DANGEROUS_AT",
+  profileActionsEnabled: "ALLOW_PROFILE_ACTIONS",
+  profileDownloadEnabled: "ALLOW_PROFILE_DOWNLOAD",
+  profileNicknameEnabled: "ALLOW_PROFILE_NICKNAME",
+  profileNotificationsEnabled: "ALLOW_PROFILE_NOTIFICATIONS",
+  profileDeleteEnabled: "ALLOW_PROFILE_DELETE",
+  smsSendEnabled: "ALLOW_SMS_SEND",
+  smsDeleteEnabled: "ALLOW_SMS_DELETE",
+  callActionsEnabled: "ALLOW_CALL_ACTIONS",
+  ussdEnabled: "ALLOW_USSD",
+  usbModeEnabled: "ALLOW_USB_MODE",
+  stockBootstrapEnabled: "ALLOW_STOCK_BOOTSTRAP",
+  driverInstallEnabled: "ALLOW_DRIVER_INSTALL",
+  voiceRuntimeEnabled: "ALLOW_VOICE_RUNTIME",
+};
+const featureFlags = () => Object.fromEntries(Object.entries(FEATURE_FLAGS).map(([key, flag]) => [key, process.env[flag] === "1"]));
+
 // Defence in depth for a page that can send SMS and place calls: no framing, no sniffing,
 // and no script or style that is not served by this console itself.
 const securityHeaders = {
@@ -1344,20 +1369,7 @@ async function handleApi(req, res, url) {
       host: os.hostname(),
       ...consoleAddresses(),
       authRequired: Boolean(consoleToken),
-      dangerousAtEnabled: process.env.ALLOW_DANGEROUS_AT === "1",
-      profileActionsEnabled: process.env.ALLOW_PROFILE_ACTIONS === "1",
-      profileDownloadEnabled: process.env.ALLOW_PROFILE_DOWNLOAD === "1",
-      profileNicknameEnabled: process.env.ALLOW_PROFILE_NICKNAME === "1",
-      profileNotificationsEnabled: process.env.ALLOW_PROFILE_NOTIFICATIONS === "1",
-      profileDeleteEnabled: process.env.ALLOW_PROFILE_DELETE === "1",
-      smsSendEnabled: process.env.ALLOW_SMS_SEND === "1",
-      smsDeleteEnabled: process.env.ALLOW_SMS_DELETE === "1",
-      callActionsEnabled: process.env.ALLOW_CALL_ACTIONS === "1",
-      ussdEnabled: process.env.ALLOW_USSD === "1",
-      usbModeEnabled: process.env.ALLOW_USB_MODE === "1",
-      stockBootstrapEnabled: process.env.ALLOW_STOCK_BOOTSTRAP === "1",
-      driverInstallEnabled: process.env.ALLOW_DRIVER_INSTALL === "1",
-      voiceRuntimeEnabled: process.env.ALLOW_VOICE_RUNTIME === "1",
+      ...featureFlags(),
     });
     return;
   }
@@ -1416,10 +1428,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/stock-module-convert" && req.method === "POST") {
-    if (process.env.ALLOW_STOCK_BOOTSTRAP !== "1") {
-      sendJson(res, 403, { ok: false, error: "Original-module conversion is locked. Start the dedicated original-module setup launcher first." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_STOCK_BOOTSTRAP", "Original-module conversion is locked. Start the dedicated original-module setup launcher first.")) return;
     const body = await readJsonBody(req);
     if (String(body.confirm || "").toUpperCase() !== "CONVERT") {
       sendJson(res, 400, { ok: false, error: "Confirm CONVERT before changing the USB identity." });
@@ -1436,10 +1445,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/stock-module-usbnet" && req.method === "POST") {
-    if (process.env.ALLOW_STOCK_BOOTSTRAP !== "1") {
-      sendJson(res, 403, { ok: false, error: "Original-module setup is locked. Start the dedicated original-module setup launcher first." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_STOCK_BOOTSTRAP", "Original-module setup is locked. Start the dedicated original-module setup launcher first.")) return;
     const body = await readJsonBody(req);
     if (String(body.confirm || "").toUpperCase() !== "USBNET") {
       sendJson(res, 400, { ok: false, error: "Confirm USBNET before changing the USB networking mode." });
@@ -1599,10 +1605,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/voice-runtime-download" && req.method === "POST") {
-    if (process.env.ALLOW_VOICE_RUNTIME !== "1") {
-      sendJson(res, 403, { ok: false, error: "Voice runtime setup is disabled on this local server." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice runtime setup is disabled on this local server.")) return;
     const body = await readJsonBody(req);
     if (String(body.confirm || "").toUpperCase() !== "DOWNLOADVOICE") {
       sendJson(res, 400, { ok: false, error: "Confirm DOWNLOADVOICE before downloading the pinned voice runtime." });
@@ -1622,10 +1625,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/call-ims-enable" && req.method === "POST") {
-    if (process.env.ALLOW_VOICE_RUNTIME !== "1") {
-      sendJson(res, 403, { ok: false, error: "Voice setup is disabled on this local server." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice setup is disabled on this local server.")) return;
     const body = await readJsonBody(req);
     if (String(body.confirm || "").toUpperCase() !== "ENABLEIMS") {
       sendJson(res, 400, { ok: false, error: "Confirm ENABLEIMS before changing persistent IMS configuration and restarting the module." });
@@ -1657,10 +1657,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/call-ims-restore" && req.method === "POST") {
-    if (process.env.ALLOW_VOICE_RUNTIME !== "1") {
-      sendJson(res, 403, { ok: false, error: "Voice setup is disabled on this local server." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice setup is disabled on this local server.")) return;
     const body = await readJsonBody(req);
     if (String(body.confirm || "").toUpperCase() !== "RESTOREIMS") {
       sendJson(res, 400, { ok: false, error: "Confirm RESTOREIMS before restoring the matching module IMS backup and restarting." });
@@ -1687,10 +1684,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/voice-usb-enable" && req.method === "POST") {
-    if (process.env.ALLOW_VOICE_RUNTIME !== "1") {
-      sendJson(res, 403, { ok: false, error: "Voice USB setup is disabled on this local server." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice USB setup is disabled on this local server.")) return;
     const body = await readJsonBody(req);
     if (String(body.confirm || "").toUpperCase() !== "VOICEUSB") {
       sendJson(res, 400, { ok: false, error: "Confirm VOICEUSB before persistent QADBKEY authorization and USB composition changes." });
@@ -1760,10 +1754,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/voice-usb-restore" && req.method === "POST") {
-    if (process.env.ALLOW_VOICE_RUNTIME !== "1") {
-      sendJson(res, 403, { ok: false, error: "Voice USB restore is disabled on this local server." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice USB restore is disabled on this local server.")) return;
     const body = await readJsonBody(req);
     if (String(body.confirm || "").toUpperCase() !== "RESTOREVOICE") {
       sendJson(res, 400, { ok: false, error: "Confirm RESTOREVOICE before restoring the latest matching USB backup." });
@@ -1812,10 +1803,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/voice-runtime-prepare" && req.method === "POST") {
-    if (process.env.ALLOW_VOICE_RUNTIME !== "1") {
-      sendJson(res, 403, { ok: false, error: "Voice runtime preparation is disabled on this local server." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice runtime preparation is disabled on this local server.")) return;
     const body = await readJsonBody(req);
     if (String(body.confirm || "").toUpperCase() !== "PREPAREVOICE") {
       sendJson(res, 400, { ok: false, error: "Confirm PREPAREVOICE before loading the temporary QDC507 voice runtime." });
@@ -1832,10 +1820,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/voice-route-start" && req.method === "POST") {
-    if (process.env.ALLOW_VOICE_RUNTIME !== "1") {
-      sendJson(res, 403, { ok: false, error: "Voice audio routing is disabled on this local server." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice audio routing is disabled on this local server.")) return;
     const body = await readJsonBody(req);
     if (String(body.confirm || "").toUpperCase() !== "AUDIO") {
       sendJson(res, 400, { ok: false, error: "Confirm AUDIO before opening the live call audio route." });
@@ -1874,10 +1859,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/call-action" && req.method === "POST") {
-    if (process.env.ALLOW_CALL_ACTIONS !== "1") {
-      sendJson(res, 403, { ok: false, error: "Call controls are disabled on this local server." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_CALL_ACTIONS", "Call controls are disabled on this local server.")) return;
     const callAction = buildCallAction(await readJsonBody(req));
     if (!callAction) {
       sendJson(res, 400, { ok: false, error: "Invalid call action, number, DTMF digits, or confirmation." });
@@ -1933,10 +1915,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/sms-delete" && req.method === "POST") {
-    if (process.env.ALLOW_SMS_DELETE !== "1") {
-      sendJson(res, 403, { ok: false, error: "SMS deletion is disabled on this local server." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_SMS_DELETE", "SMS deletion is disabled on this local server.")) return;
     const body = await readJsonBody(req);
     const index = Number(body.index);
     if (!Number.isInteger(index) || index < 0 || index > 255 || String(body.confirm || "").toUpperCase() !== "DELETE") {
@@ -1955,10 +1934,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/sms-purge" && req.method === "POST") {
-    if (process.env.ALLOW_SMS_DELETE !== "1") {
-      sendJson(res, 403, { ok: false, error: "SMS deletion is disabled on this local server." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_SMS_DELETE", "SMS deletion is disabled on this local server.")) return;
     const body = await readJsonBody(req);
     const keep = Number(body.keep);
     if (!Number.isInteger(keep) || keep < 1 || keep > 50 || String(body.confirm || "").toUpperCase() !== "PURGE") {
@@ -1999,10 +1975,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/sms-send" && req.method === "POST") {
-    if (process.env.ALLOW_SMS_SEND !== "1") {
-      sendJson(res, 403, { ok: false, error: "SMS sending is disabled. Start the dedicated local SMS launcher first." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_SMS_SEND", "SMS sending is disabled. Start the dedicated local SMS launcher first.")) return;
     const body = await readJsonBody(req);
     const number = smsRecipient(body.number);
     const message = smsText(body.message);
@@ -2016,10 +1989,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/ussd" && req.method === "POST") {
-    if (process.env.ALLOW_USSD !== "1") {
-      sendJson(res, 403, { ok: false, error: "USSD is disabled." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_USSD", "USSD is disabled.")) return;
     const body = await readJsonBody(req);
     const code = ussdCode(body.code);
     if (!code || String(body.confirm || "").toUpperCase() !== "USSD") {
@@ -2032,10 +2002,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === "/api/usbnet-mode" && req.method === "POST") {
-    if (process.env.ALLOW_USB_MODE !== "1") {
-      sendJson(res, 403, { ok: false, error: "USB mode switching is disabled." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_USB_MODE", "USB mode switching is disabled.")) return;
     const body = await readJsonBody(req);
     const mode = Number(body.mode);
     const expected = mode === 0 ? "USBNET0" : mode === 1 ? "USBNET1" : "";
@@ -2196,10 +2163,7 @@ $items | ConvertTo-Json -Depth 4 -Compress
   }
 
   if (url.pathname === "/api/ecm-driver-install" && req.method === "POST") {
-    if (process.env.ALLOW_DRIVER_INSTALL !== "1") {
-      sendJson(res, 403, { ok: false, error: "ECM driver installation is available only in the Windows desktop app." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_DRIVER_INSTALL", "ECM driver installation is available only in the Windows desktop app.")) return;
     const body = await readJsonBody(req);
     if (String(body.confirm || "").toUpperCase() !== "ECMDRIVER") {
       sendJson(res, 400, { ok: false, error: "Confirm ECMDRIVER before installing a Windows driver." });
@@ -2372,10 +2336,7 @@ $items | ConvertTo-Json -Depth 4 -Compress
   }
 
   if (url.pathname === "/api/lpac-profile-nickname" && req.method === "POST") {
-    if (process.env.ALLOW_PROFILE_NICKNAME !== "1") {
-      sendJson(res, 403, { ok: false, error: "Profile nickname changes are disabled. Start eSIM management first." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_PROFILE_NICKNAME", "Profile nickname changes are disabled. Start eSIM management first.")) return;
     const body = await readJsonBody(req);
     const aid = requestedAid(url, body);
     const id = profileId(body.id);
@@ -2408,10 +2369,7 @@ $items | ConvertTo-Json -Depth 4 -Compress
   }
 
   if (url.pathname === "/api/lpac-notifications-process" && req.method === "POST") {
-    if (process.env.ALLOW_PROFILE_NOTIFICATIONS !== "1") {
-      sendJson(res, 403, { ok: false, error: "Notification processing is disabled. Start eSIM management first." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_PROFILE_NOTIFICATIONS", "Notification processing is disabled. Start eSIM management first.")) return;
     const body = await readJsonBody(req);
     const aid = requestedAid(url, body);
     if (!aid || String(body.confirm || "").toUpperCase() !== "PROCESS") {
@@ -2429,10 +2387,7 @@ $items | ConvertTo-Json -Depth 4 -Compress
   }
 
   if (url.pathname === "/api/lpac-profile-download" && req.method === "POST") {
-    if (process.env.ALLOW_PROFILE_DOWNLOAD !== "1") {
-      sendJson(res, 403, { ok: false, error: "Profile download is disabled. Start the local download launcher first." });
-      return;
-    }
+    if (featureLocked(res, "ALLOW_PROFILE_DOWNLOAD", "Profile download is disabled. Start the local download launcher first.")) return;
 
     const body = await readJsonBody(req);
     const aid = requestedAid(url, body);

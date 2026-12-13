@@ -36,8 +36,10 @@ async function callRoute({allow = "1", body = {keep: 2, confirm: "PURGE"}, indic
     sendJson: (res, status, payload) => { res.status = status; res.payload = payload; },
   };
   const res = {};
+  const helper = source.slice(source.indexOf("function featureLocked("), source.indexOf("// Defence in depth"));
   const run = new Function("url", "req", "res", "deps", `return (async () => {
     const {readJsonBody, portArg, enqueueAt, extractAtResponse, sendJson, process} = deps;
+    ${helper}
     ${block}
   })();`);
   await run({pathname: "/api/sms-purge"}, {method: "POST"}, res, deps);

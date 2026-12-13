@@ -23,6 +23,7 @@ async function runCase({ allowed = true, confirm = 'ENABLEIMS', firmware = 'QDC5
       return { ok: true, stdout: items[0] === 'AT+QCFG="ims"' ? '+QCFG: "ims",' + readback + ',1\nOK\n' : '\nOK\n' };
     },
   });
+  vm.runInContext(source.slice(source.indexOf('function featureLocked('), source.indexOf('// Defence in depth')), context);
   try {
     await vm.runInContext('(async function(req,res,url){' + enable + '})', context)({ method: 'POST' }, {}, { pathname: '/api/call-ims-enable' });
     const backups = fs.existsSync(path.join(directory, '.local/voice-ims-backups')) ? fs.readdirSync(path.join(directory, '.local/voice-ims-backups')) : [];
