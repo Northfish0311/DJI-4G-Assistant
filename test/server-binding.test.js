@@ -6,7 +6,7 @@ const vm = require("node:vm");
 const source = fs.readFileSync(path.join(__dirname, "../web/server.js"), "utf8");
 
 test("source startup binds locally and refuses unauthenticated LAN access", async () => {
-  assert.match(source, /const host = process\.env\.HOST \|\| "127\.0\.0\.1"/);
+  assert.match(source, /let host = process\.env\.HOST \|\| "127\.0\.0\.1"/);
   const code = source.slice(source.indexOf("function startServer()"), source.indexOf("if (require.main === module)"));
   for (const host of ["0.0.0.0", "::", "192.168.5.6"]) {
     const context = vm.createContext({host, consoleToken: "", server: {listening: true}});

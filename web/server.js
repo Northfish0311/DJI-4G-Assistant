@@ -76,8 +76,8 @@ const dataRoot = path.resolve(process.env.ROAMDOCK_DATA_ROOT || root);
 const publicDir = path.join(__dirname, "public");
 const port = Number(process.env.PORT || 8787);
 let detectedAtPort = "";
-const host = process.env.HOST || "127.0.0.1";
-const consoleToken = process.env.CONSOLE_TOKEN || "";
+let host = process.env.HOST || "127.0.0.1";
+let consoleToken = process.env.CONSOLE_TOKEN || "";
 const {startReader, createNoticeGate} = require("./sms-notices");
 const smsExe = path.join(root, "tools", "sms-reader", "SmsReader.exe");
 const smsGate = createNoticeGate(createSerialQueue(), port => startReader(smsExe, ["watch", port]));
@@ -2431,7 +2431,8 @@ function startServer() {
   return new Promise((resolve, reject) => {
     const onError = (error) => reject(error);
     server.once("error", onError);
-    server.listen(port, host, () => {
+    server.listen(server.lastPort || port, host, () => {
+      server.lastPort = server.address().port;
       server.off("error", onError);
       startBonjour();
       const access = consoleAddresses();
@@ -2447,6 +2448,25 @@ function startServer() {
   });
 }
 
+// Lets the desktop app change who can reach the console without restarting. Open
+// connections are always dropped, so a revoked client cannot keep using one.
+async function reconfigureServer({ host: nextHost = host, token = consoleToken } = {}) {
+  const previousHost = host;
+  consoleToken = token;
+  if (nextHost === previousHost) { server.closeAllConnections(); return; }
+  const listen = async (target) => {
+    if (server.listening) {
+      await new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
+    }
+    host = target;
+    await startServer();
+  };
+  const activePort = server.address()?.port;
+  try { await listen(nextHost); }
+  catch (error) { await listen(previousHost); throw error; }
+  if (activePort && server.address().port !== activePort) throw new Error("The console port changed unexpectedly.");
+}
+
 if (require.main === module) {
   startServer().catch((error) => {
     console.error(error.stack || error.message);
@@ -2455,4 +2475,4 @@ if (require.main === module) {
 }
 
 
-module.exports = { invalidateDefaultRoute, classifyEgress, server, startServer, startBonjour, stopBonjour, pairingServiceName, localIps, primaryConsoleUrl, buildSmsPdus, smsSubmitResult, parseClcc, extractAtResponse, parseCallStatusResult, hasVoiceSession, parseModuleTemperature, parseDialString, buildCallAction, normalizeIccid, parseSimIdentity, normalizeIsdrAid, parseLpacData, mergeEuiccRecords, inventoryCandidateAids, scanEuiccInventory, atAccepted, sameUsbComposition, parseVoiceIdentity, voiceBackupSummary, parseSmsStorage, normalizeNetworkTrafficResult, redactModemIdentifiers };
+module.exports = { reconfigureServer, invalidateDefaultRoute, classifyEgress, server, startServer, startBonjour, stopBonjour, pairingServiceName, localIps, primaryConsoleUrl, buildSmsPdus, smsSubmitResult, parseClcc, extractAtResponse, parseCallStatusResult, hasVoiceSession, parseModuleTemperature, parseDialString, buildCallAction, normalizeIccid, parseSimIdentity, normalizeIsdrAid, parseLpacData, mergeEuiccRecords, inventoryCandidateAids, scanEuiccInventory, atAccepted, sameUsbComposition, parseVoiceIdentity, voiceBackupSummary, parseSmsStorage, normalizeNetworkTrafficResult, redactModemIdentifiers };

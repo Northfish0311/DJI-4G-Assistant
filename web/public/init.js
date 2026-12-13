@@ -216,6 +216,8 @@ pairingDialog.addEventListener("close", () => {
   pairingUrl.textContent = "--";
 });
 retryPairingBtn.addEventListener("click", openPairingDialog);
+document.querySelector("#lanToggleBtn").addEventListener("click", () => changeLanAccess(lanEnabled ? "disable" : "enable"));
+document.querySelector("#resetPasswordBtn").addEventListener("click", () => changeLanAccess("resetPassword"));
 document.querySelector("#rescueScanBtn").addEventListener("click", rescueScan);
 document.querySelector("#sendAtBtn").addEventListener("click", sendAt);
 document.querySelector("#downloadProfileBtn").addEventListener("click", downloadProfile);

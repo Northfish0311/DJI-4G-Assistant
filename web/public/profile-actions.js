@@ -265,6 +265,36 @@ async function refreshModuleStatusQuietly() {
     if (epoch === state.cardEpoch && port === state.atPort) { state.moduleReadError = true; renderSummary(); }
   } finally { state.overviewRefreshInFlight = false; }
 }
+let lanEnabled = false;
+
+function renderLanControl(enabled, failed = false) {
+  lanEnabled = Boolean(enabled);
+  const label = document.querySelector("#lanState");
+  label.dataset.i18n = failed ? "lanFailed" : lanEnabled ? "lanOn" : "lanOff";
+  label.textContent = t(label.dataset.i18n);
+  const toggle = document.querySelector("#lanToggleBtn");
+  toggle.dataset.i18n = lanEnabled ? "lanDisable" : "lanEnable";
+  toggle.textContent = t(toggle.dataset.i18n);
+  toggle.classList.toggle("secondary", lanEnabled);
+  document.querySelector("#lanControl").hidden = false;
+}
+
+// Only the Windows desktop window has this bridge; browsers on phones never see the controls.
+async function changeLanAccess(action) {
+  if (!window.lanAccess) return;
+  if (state.busy || state.callStatusData?.voiceCalls?.length) { showFeedback(t("lanBusy"), "neutral"); return; }
+  const buttons = [...document.querySelectorAll("#lanControl button")];
+  buttons.forEach(button => { button.disabled = true; });
+  try {
+    const result = await window.lanAccess[action](t("lanLocale"));
+    if (result.token) { tokenInput.value = result.token; localStorage.setItem("consoleToken", result.token); }
+    renderLanControl(result.enabled, !result.ok);
+    if (!result.ok || result.cancelled) return;
+    await callApi("health", { manageBusy: false });
+    await openPairingDialog();
+  } finally { buttons.forEach(button => { button.disabled = false; }); }
+}
+
 async function openPairingDialog() {
   if (pairingDialog.dataset.state === "loading") return;
   pairingDialog.dataset.state = "loading";
@@ -281,6 +311,7 @@ async function openPairingDialog() {
   copyPairingBtn.disabled = true;
   retryPairingBtn.disabled = true;
   if (!pairingDialog.open) pairingDialog.showModal();
+  if (window.lanAccess) window.lanAccess.status().then(result => { if (result.ok) renderLanControl(result.enabled); }).catch(() => {});
   pairIosBtn.disabled = true;
   const controller = new AbortController();
   pairingRequest = controller;
@@ -289,7 +320,7 @@ async function openPairingDialog() {
     const response = await fetch("/api/pairing", { headers: apiHeaders(), signal: controller.signal });
     const data = await response.json();
     if (pairingRequest !== controller || !pairingDialog.open) return;
-    if (!response.ok || !data.ok) throw new Error(data.code === "LOCAL_ONLY" ? t("pairingLocalOnly") : data.code === "NO_LAN_ADDRESS" ? t("pairingNoLan") : data.error || "Pairing request failed.");
+    if (!response.ok || !data.ok) throw new Error(data.code === "LOCAL_ONLY" ? t(window.lanAccess ? "pairingLanOff" : "pairingLocalOnly") : data.code === "NO_LAN_ADDRESS" ? t("pairingNoLan") : data.error || "Pairing request failed.");
     pairingDeepLink = data.deepLink;
     pairingQr.src = data.qrDataUrl;
     pairingQr.hidden = false;

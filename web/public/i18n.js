@@ -252,3 +252,5 @@ Object.assign(copy.en, {
   routeResult18:"Could not confirm rollback. The backup was kept; reconnect the same adapter and restore.", routeResult19:"Another priority change is in progress.",
   routeResult20:"Unsupported interface configuration.", routeResult21:"Could not verify the result. Check the adapter, administrator permission and current priority."
 });
+Object.assign(copy.en, {lanLocale: "en", lanOn: "LAN access is on", lanOff: "LAN access is off", lanEnable: "Turn on LAN access", lanDisable: "Turn off LAN access", lanReset: "Reset pairing password", lanFailed: "The change did not complete. Try again.", lanBusy: "Finish the current operation or call first.", pairingLanOff: "LAN access is off. Turn it on below to connect a phone or tablet."});
+Object.assign(copy.zh, {lanLocale: "zh", lanOn: "局域网访问已开启", lanOff: "局域网访问已关闭", lanEnable: "开启局域网访问", lanDisable: "关闭局域网访问", lanReset: "重置配对密码", lanFailed: "没有改成功，请重试。", lanBusy: "请先等当前操作或通话结束。", pairingLanOff: "局域网访问已关闭，点击下方按钮开启后即可连接手机或平板。"});

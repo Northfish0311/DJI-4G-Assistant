@@ -3214,3 +3214,6 @@ html.native-companion textarea {
 html.native-companion .nav-btn {
   min-height: 56px;
 }
+
+.pairing-lan { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; border-top: 1px solid color-mix(in srgb, var(--muted) 25%, transparent); }
+.pairing-lan[hidden] { display: none; }

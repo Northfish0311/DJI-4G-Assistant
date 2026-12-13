@@ -6,3 +6,9 @@ contextBridge.exposeInMainWorld("dongleRouting", {
   preferWifi: language => ipcRenderer.invoke("dongle:route-preference", "Prefer", language),
   restore: language => ipcRenderer.invoke("dongle:route-preference", "Restore", language),
 });
+contextBridge.exposeInMainWorld("lanAccess", {
+  status: () => ipcRenderer.invoke("console:lan-access", "Status"),
+  enable: language => ipcRenderer.invoke("console:lan-access", "Enable", language),
+  disable: language => ipcRenderer.invoke("console:lan-access", "Disable", language),
+  resetPassword: language => ipcRenderer.invoke("console:lan-access", "Reset", language),
+});

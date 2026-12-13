@@ -3,7 +3,8 @@ const net = require("net");
 const path = require("path");
 const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require("electron");
 const { preferenceHandler } = require("./network-preference");
-const { loadOrCreateConsoleToken } = require("../web/pairing");
+const { loadOrCreateConsoleToken, rotateConsoleToken, loadLanAccess, saveLanAccess } = require("../web/pairing");
+const { lanAccessHandler } = require("./lan-access");
 
 let mainWindow = null;
 let localServer = null;
@@ -17,25 +18,30 @@ function writeSmokeResult(value) {
   fs.writeFileSync(output, JSON.stringify(value, null, 2), "utf8");
 }
 
-function portAvailable(port) {
+function portAvailable(port, host) {
   return new Promise((resolve) => {
     const probe = net.createServer();
     probe.once("error", () => resolve(false));
     probe.once("listening", () => probe.close(() => resolve(true)));
-    probe.listen(port, "0.0.0.0");
+    probe.listen(port, host);
   });
 }
 
-async function choosePort(start = 8787, attempts = 20) {
+async function choosePort(host, start = 8787, attempts = 20) {
   for (let offset = 0; offset < attempts; offset += 1) {
     const candidate = start + offset;
-    if (await portAvailable(candidate)) return candidate;
+    if (await portAvailable(candidate, host)) return candidate;
   }
   throw new Error("No free local port was found between 8787 and 8806.");
 }
 
+const listenHost = (lanAccess) => lanAccess ? "0.0.0.0" : "127.0.0.1";
+const dataRoot = () => app.getPath("userData");
+// The pairing smoke test needs a reachable address; every normal start follows the saved choice.
+const lanAccessEnabled = () => (smokeTest && process.env.ROAMDOCK_SMOKE_PAIRING === "1") || loadLanAccess(dataRoot());
+
 function configureRuntime(port) {
-  process.env.HOST = "0.0.0.0";
+  process.env.HOST = listenHost(lanAccessEnabled());
   process.env.PORT = String(port);
   process.env.ROAMDOCK_RESOURCE_ROOT = app.isPackaged ? process.resourcesPath : path.resolve(__dirname, "..");
   process.env.ROAMDOCK_DATA_ROOT = app.getPath("userData");
@@ -141,7 +147,7 @@ function createWindow(port) {
 }
 
 async function startDesktop() {
-  const port = await choosePort();
+  const port = await choosePort(listenHost(lanAccessEnabled()));
   configureRuntime(port);
   if (!smokeTest) ipcMain.handle("dongle:route-preference", preferenceHandler({
     windowFor: () => mainWindow, origin: "http://127.0.0.1:" + port,
@@ -160,6 +166,22 @@ async function startDesktop() {
         buttons: zh ? ["取消","继续"] : ["Cancel","Continue"], defaultId:0, cancelId:0});
       return result.response === 1;
     },
+  }));
+  if (!smokeTest) ipcMain.handle("console:lan-access", lanAccessHandler({
+    windowFor: () => mainWindow, origin: "http://127.0.0.1:" + port,
+    load: () => loadLanAccess(dataRoot()),
+    apply: async (enabled) => {
+      await require("../web/server").reconfigureServer({ host: listenHost(enabled) });
+      saveLanAccess(dataRoot(), enabled);
+    },
+    reset: async () => {
+      process.env.CONSOLE_TOKEN = rotateConsoleToken(dataRoot());
+      await require("../web/server").reconfigureServer({ token: process.env.CONSOLE_TOKEN });
+    },
+    currentToken: () => process.env.CONSOLE_TOKEN,
+    confirm: async (win, message, detail, zh) => (await dialog.showMessageBox(win, {
+      type: "question", message, detail, buttons: zh ? ["取消", "继续"] : ["Cancel", "Continue"], defaultId: 0, cancelId: 0,
+    })).response === 1,
   }));
   const { startServer } = require("../web/server");
   localServer = await startServer();
