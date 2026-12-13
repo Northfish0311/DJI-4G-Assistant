@@ -5,8 +5,9 @@ DJI 4G Assistant 可能读取 IMSI、ICCID、EID、短信、APN、运营商状�
 - 只从本仓库 Releases 下载 EXE，并核对 SHA256。
 - 桌面版默认只监听本机；局域网访问须在「连接手机 / 平板」中手动开启。怀疑密码泄露时在同一窗口重置。
 - 仅在可信局域网使用。桌面版为当前 Windows 用户持久保存随机控制密码，源码启动器每次运行生成临时密码。
+- 控制 API 只从 `x-console-token` 请求头验证密码；URL 查询参数不会作为 API 密码。每个来源地址在 60 秒内连续输错 20 次后会收到 `429`，等待限流窗口结束或使用正确密码解除计数。
 - 直接运行 `npm start` 默认只监听 `127.0.0.1`；非本机监听必须设置非空 `CONSOLE_TOKEN`，否则拒绝启动。密码不等于传输加密，局域网 HTTP 仍只适合可信网络。
-- iPhone/iPad 配对二维码包含局域网地址和控制密码，等同于管理钥匙；不要截图公开。iOS App 将密码保存在 Apple Keychain。
+- iPhone/iPad 配对二维码和深链接包含局域网地址及控制密码，等同于管理钥匙；不要截图公开或转发。iOS App 配对后将密码保存在 Apple Keychain。
 - Windows 的 Bonjour 广播不包含控制密码，配对 API 仍要求已有认证。
 - 不要把端口发布到公网或无认证隧道。
 - 未签名 IPA 只能使用自己的 Apple ID 或开发者证书签名。不要把 Apple ID、密码、证书或私钥提交到仓库、Issue 或聊天。
@@ -35,4 +36,4 @@ DJI 4G Assistant 可能读取 IMSI、ICCID、EID、短信、APN、运营商状�
 
 ## English
 
-Use the console only on a trusted LAN. Never expose its port publicly. Treat activation codes, ICCIDs, IMSIs, EIDs, IMEIs, SMS, and local USB backups as secrets. Destructive profile and modem actions can be irreversible. Bind WinUSB only to the verified QDC507 ADB child interface.
+The desktop app listens locally by default. Enable LAN access only from the "Phones / tablets" dialog and only on a trusted LAN; reset the pairing password there if it may be exposed. Control API requests accept the password only in the `x-console-token` header, not as a URL query parameter. Twenty failed attempts from one source address within 60 seconds are throttled with HTTP `429`. Pairing QR codes and deep links contain the control password and must be treated as secrets. Never expose the console port publicly. Treat activation codes, ICCIDs, IMSIs, EIDs, IMEIs, SMS, and local USB backups as secrets. Destructive profile and modem actions can be irreversible. Bind WinUSB only to the verified QDC507 ADB child interface.
