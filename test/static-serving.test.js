@@ -10,7 +10,7 @@ const { server, startServer, stopBonjour } = require("../web/server");
 let base;
 test.before(async () => { await startServer(); base = `http://127.0.0.1:${server.address().port}`; });
 test.after(async () => {
-  stopBonjour();
+  await stopBonjour();
   await new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
 });
 
@@ -39,15 +39,15 @@ test("pages are compressed, revalidated by ETag and carry security headers", asy
 });
 
 test("the password is only accepted in a header", async () => {
-  assert.equal((await get(`/api/ports?token=${TOKEN}`)).status, 401);
-  assert.notEqual((await get("/api/ports", { "x-console-token": TOKEN })).status, 401);
+  assert.equal((await get(`/api/pairing?token=${TOKEN}`)).status, 401);
+  assert.notEqual((await get("/api/pairing", { "x-console-token": TOKEN })).status, 401);
 });
 
 test("repeated wrong passwords are throttled, and a correct one still resets the count", async () => {
-  for (let i = 0; i < 5; i += 1) await get("/api/ports", { "x-console-token": "wrong" + i });
-  assert.notEqual((await get("/api/ports", { "x-console-token": TOKEN })).status, 429);
-  for (let i = 0; i < 20; i += 1) await get("/api/ports", { "x-console-token": "wrong" + i });
-  const blocked = await get("/api/ports", { "x-console-token": TOKEN });
+  for (let i = 0; i < 5; i += 1) await get("/api/pairing", { "x-console-token": "wrong" + i });
+  assert.notEqual((await get("/api/pairing", { "x-console-token": TOKEN })).status, 429);
+  for (let i = 0; i < 20; i += 1) await get("/api/pairing", { "x-console-token": "wrong" + i });
+  const blocked = await get("/api/pairing", { "x-console-token": TOKEN });
   assert.equal(blocked.status, 429);
   assert.ok(blocked.headers.get("retry-after"));
 });

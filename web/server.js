@@ -91,6 +91,7 @@ let voiceQueue = Promise.resolve();
 let networkSampler = null;
 let bonjour = null;
 let bonjourService = null;
+let bonjourShutdown = Promise.resolve();
 
 // Two resident PowerShell hosts: a long SMS or USSD job must not stall the
 // once-a-second call-status read. Each host is spawned lazily on first use.
@@ -185,15 +186,18 @@ function startBonjour() {
 }
 
 function stopBonjour() {
-  if (!bonjour) return;
+  if (!bonjour) return bonjourShutdown;
   const activeBonjour = bonjour;
   bonjour = null;
   bonjourService = null;
-  try {
-    activeBonjour.destroy();
-  } catch (error) {
-    console.warn("BONJOUR_STOP_ERROR", error?.message || error);
-  }
+  bonjourShutdown = new Promise((resolve) => {
+    try { activeBonjour.destroy(resolve); }
+    catch (error) {
+      console.warn("BONJOUR_STOP_ERROR", error?.message || error);
+      resolve();
+    }
+  });
+  return bonjourShutdown;
 }
 
 function sendJson(res, status, body) {
@@ -2475,6 +2479,7 @@ async function reconfigureServer({ host: nextHost = host, token = consoleToken }
     if (server.listening) {
       await new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
     }
+    await stopBonjour();
     host = target;
     await startServer();
   };

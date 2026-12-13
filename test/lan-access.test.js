@@ -63,7 +63,7 @@ test("a running server rebinds on the same port and drops the old password", asy
     assert.equal(server.address().address, "127.0.0.1");
     assert.equal(server.address().port, port);
   } finally {
-    stopBonjour();
+    await stopBonjour();
     if (server.listening) await new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
   }
 });
