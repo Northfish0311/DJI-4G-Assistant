@@ -51,6 +51,15 @@ function applyHealth(data) {
     showFeedback(t("apiVersionMismatch", {app: data.version || "?", api: serverApi, expected: CONSOLE_API_VERSION}), "warn");
   }
   state.accessMode = data.accessMode || "lan";
+  // While LAN access is on, any device on the network can reach the console. Say so in the
+  // header, not only inside the pairing dialog that can be closed and forgotten.
+  const lanBadge = document.querySelector("#lanBadge");
+  if (lanBadge) {
+    const lanOn = state.accessMode === "lan";
+    lanBadge.hidden = !lanOn;
+    lanBadge.textContent = lanOn ? t("lanOn") : "";
+    lanBadge.title = lanOn ? t("lanBadgeHint") : "";
+  }
   state.pairingAvailable = data.pairingAvailable;
   state.authRequired = Boolean(data.authRequired); state.dangerousAtEnabled = Boolean(data.dangerousAtEnabled); state.profileActionsEnabled = Boolean(data.profileActionsEnabled); state.profileDownloadEnabled = Boolean(data.profileDownloadEnabled); state.profileNicknameEnabled = Boolean(data.profileNicknameEnabled); state.profileNotificationsEnabled = Boolean(data.profileNotificationsEnabled); state.profileDeleteEnabled = Boolean(data.profileDeleteEnabled); state.smsSendEnabled = Boolean(data.smsSendEnabled); state.smsDeleteEnabled = Boolean(data.smsDeleteEnabled); state.callActionsEnabled = Boolean(data.callActionsEnabled); state.ussdEnabled = Boolean(data.ussdEnabled); state.usbModeEnabled = Boolean(data.usbModeEnabled); state.stockBootstrapEnabled = Boolean(data.stockBootstrapEnabled); state.driverInstallEnabled = Boolean(data.driverInstallEnabled); state.voiceRuntimeEnabled = Boolean(data.voiceRuntimeEnabled); state.primaryUrl = data.primaryUrl || "";
   document.querySelector("#tokenRow").style.display = state.authRequired ? "grid" : "none"; updateProfileHint(); applyLanguage();

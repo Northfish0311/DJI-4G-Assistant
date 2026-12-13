@@ -1363,9 +1363,11 @@ function handleRequestError(req, res, error) {
 async function handleApi(req, res, url) {
   if (url.pathname === "/api/health") {
     // Anyone on the LAN can reach this without the password, so the unauthenticated answer
-    // carries only what the page needs to decide whether to ask for it. The machine name and
-    // the LAN addresses stay behind the password.
+    // carries only what the page needs to decide whether to ask for it: the mode ("local" or
+    // "lan") decides the wording, while the machine name and every LAN address stay behind
+    // the password.
     const authorized = isAuthorized(req);
+    const access = consoleAddresses();
     sendJson(res, 200, {
       ok: true,
       name: "DJI 4G Assistant for Windows",
@@ -1374,7 +1376,7 @@ async function handleApi(req, res, url) {
       // guessing from a failed request why the page and the server disagree.
       apiVersion: CONSOLE_API_VERSION,
       time: new Date().toISOString(),
-      ...(authorized ? {host: os.hostname(), ...consoleAddresses()} : {}),
+      ...(authorized ? {host: os.hostname(), ...access} : {accessMode: access.accessMode}),
       authRequired: Boolean(consoleToken),
       ...featureFlags(),
     });

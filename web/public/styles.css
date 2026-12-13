@@ -3217,3 +3217,11 @@ html.native-companion .nav-btn {
 
 .pairing-lan { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; border-top: 1px solid color-mix(in srgb, var(--muted) 25%, transparent); }
 .pairing-lan[hidden] { display: none; }
+
+/* 局域网开启时页头常驻提示：这个状态意味着同网段设备可以连接，不能只在配对窗口里可见。 */
+.lan-badge {
+  border-color: #d9a300;
+  background: #fff7e0;
+  color: #7a5300;
+  font-weight: 600;
+}
