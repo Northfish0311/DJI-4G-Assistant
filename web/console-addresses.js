@@ -21,4 +21,18 @@ function consoleAccess(host, port, interfaces) {
     pairingAvailable: urls.length > 0, pairingReason: loopback ? "LOCAL_ONLY" : urls.length ? "" : "NO_LAN_ADDRESS"};
 }
 
-module.exports = {consoleAccess};
+function createConsoleAddressCache(getInterfaces, {ttlMs = 5000, now = Date.now} = {}) {
+  let cached = null;
+  const fn = (host, port) => {
+    const at = now();
+    const key = `${host}\0${port}`;
+    if (cached?.key === key && at >= cached.at && at - cached.at < ttlMs) return cached.value;
+    cached = {key, at, value: consoleAccess(host, port, getInterfaces())};
+    return cached.value;
+  };
+  // Tests replace os.networkInterfaces; without this they would keep seeing a stale value.
+  fn.reset = () => { cached = null; };
+  return fn;
+}
+
+module.exports = {consoleAccess, createConsoleAddressCache};

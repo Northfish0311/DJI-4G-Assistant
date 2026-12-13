@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {consoleAccess} = require("../web/console-addresses");
+const {consoleAccess, createConsoleAddressCache} = require("../web/console-addresses");
 const ip = address => ({family: "IPv4", internal: false, address});
 const networks = {WLAN: [ip("192.168.50.20")], "Ethernet 7": [ip("192.168.225.21")], Ethernet: [ip("10.0.0.2")], "vEthernet (WSL)": [ip("172.20.0.1")], VPN: [ip("10.9.0.2")]};
 
@@ -34,4 +34,25 @@ test("a specific bound adapter cannot advertise another adapter", () => {
 test("public, link-local and loopback addresses are not suggested as private LANs", () => {
   assert.deepEqual(consoleAccess("0.0.0.0", 8787, {Ethernet: [ip("169.254.1.1"), ip("8.8.8.8"), ip("127.0.0.1")]}).urls, []);
   assert.equal(consoleAccess("0.0.0.0", 8787, {WLAN: [ip("192.168.225.8")]}).pairingAvailable, true);
+});
+
+test("console address cache reuses interfaces briefly and refreshes after five seconds", () => {
+  let now = 100;
+  let calls = 0;
+  let currentNetworks = networks;
+  const getAccess = createConsoleAddressCache(() => { calls += 1; return currentNetworks; }, {now: () => now});
+  const first = getAccess("0.0.0.0", 8787);
+  assert.strictEqual(getAccess("0.0.0.0", 8787), first);
+  assert.equal(calls, 1);
+
+  currentNetworks = {WLAN: [ip("192.168.8.2")]};
+  now = 5099;
+  assert.strictEqual(getAccess("0.0.0.0", 8787), first);
+  now = 5100;
+  const refreshed = getAccess("0.0.0.0", 8787);
+  assert.equal(calls, 2);
+  assert.deepEqual(refreshed.urls, ["http://192.168.8.2:8787"]);
+
+  getAccess("0.0.0.0", 8788);
+  assert.equal(calls, 3);
 });

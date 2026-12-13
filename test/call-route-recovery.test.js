@@ -7,7 +7,7 @@ const { parseCallStatusResult, hasVoiceSession, extractAtResponse, atAccepted } 
 const { VoiceRuntimeManager, RUNTIME_KERNEL, RUNTIME_FILES, routeLaunchCommand } = require("../web/voice-runtime");
 const { readAppSource } = require("./helpers/app-source");
 const serverSource = fs.readFileSync(path.join(__dirname, "../web/server.js"), "utf8");
-const statusHandler = serverSource.slice(serverSource.indexOf('  if (url.pathname === "/api/call-status")'), serverSource.indexOf('  if (url.pathname === "/api/call-end-reason")'));
+const statusHandler = serverSource.slice(serverSource.indexOf("async function apiRouteCallStatus("), serverSource.indexOf("async function apiRouteCallEndReason("));
 const call = '+CLCC: 1,0,0,0,0,"10086",129\nOK\n';
 const framed = response => "----- AT+CLCC -----\n" + response + "\n----- AT+CPAS -----\n+CPAS: 4\nOK\n----- AT+CLIP? -----\n+CLIP: 1,1\nOK\n";
 
@@ -45,7 +45,8 @@ async function runStatus(first, second = first, brief = false) {
     voiceRuntime: { routeActive: true, stopRoute: async () => { stops++; } },
     sendJson: (_res, _status, data) => { reply = data; },
   });
-  await vm.runInContext("(async function(req,res,url){" + statusHandler + "})", context)({}, {}, { pathname: "/api/call-status", searchParams: new URLSearchParams(brief ? "brief=1" : "") });
+  vm.runInContext(statusHandler, context);
+  await context.apiRouteCallStatus({}, {}, { pathname: "/api/call-status", searchParams: new URLSearchParams(brief ? "brief=1" : "") });
   for (const task of queued) await task();
   return { stops, reply, commands, queued: queued.length };
 }
@@ -67,7 +68,7 @@ test("fast call polling includes CPAS confirmation but skips CLIP", async () => 
 });
 
 test("live audio validates firmware and call state without a slow Windows PnP inventory", async () => {
-  const handler = serverSource.slice(serverSource.indexOf('  if (url.pathname === "/api/voice-route-start"'), serverSource.indexOf('  if (url.pathname === "/api/voice-route-stop"'));
+  const handler = serverSource.slice(serverSource.indexOf("async function apiRouteVoiceRouteStart("), serverSource.indexOf("async function apiRouteVoiceRouteStop("));
   for (const firmware of ["QDC507GLEFM21", "EC25_UNKNOWN", "QDC507GLEFM21_FAKE", "ERROR"]) {
     const commands = [];
     let starts = 0, reply, status;
@@ -81,7 +82,8 @@ test("live audio validates firmware and call state without a slow Windows PnP in
       sendJson: (_res, code, data) => { status = code; reply = data; },
     });
     vm.runInContext(serverSource.slice(serverSource.indexOf("function featureLocked("), serverSource.indexOf("// Defence in depth")), context);
-    await vm.runInContext("(async function(req,res,url){" + handler + "})", context)({ method: "POST" }, {}, { pathname: "/api/voice-route-start" });
+    vm.runInContext(handler, context);
+    await context.apiRouteVoiceRouteStart({ method: "POST" }, {}, { pathname: "/api/voice-route-start" });
     assert.deepEqual(Array.from(commands[0]), ["AT+GMR", "AT+CLCC"]);
     assert.equal(starts, firmware === "QDC507GLEFM21" ? 1 : 0);
     assert.equal(status, firmware === "QDC507GLEFM21" ? 200 : 409);

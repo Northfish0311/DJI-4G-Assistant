@@ -31,7 +31,7 @@ test("literal error text in a message is not a modem error", () => {
 });
 
 test("the SMS route uses validated results and returns an HTTP error for incomplete reads", () => {
-  const route = source.slice(source.indexOf('if (url.pathname === "/api/sms-list")'), source.indexOf('if (url.pathname === "/api/sms-delete"'));
+  const route = source.slice(source.indexOf("async function apiRouteSmsList("), source.indexOf("async function apiRouteSmsDelete("));
   assert.match(route, /parseSmsListResult\(await enqueueAt/);
   assert.match(route, /result\.ok \? 200 : 502/);
 });

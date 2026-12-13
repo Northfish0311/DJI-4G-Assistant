@@ -4,8 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const source = fs.readFileSync(path.join(__dirname, "../web/server.js"), "utf8");
-const start = source.indexOf('if (url.pathname === "/api/sms-purge"');
-const end = source.indexOf('if (url.pathname === "/api/sms-send"');
+const start = source.indexOf("async function apiRouteSmsPurge(");
+const end = source.indexOf("async function apiRouteSmsSend(");
 assert.ok(start > 0 && end > start, "the purge route must exist before the SMS send route");
 const block = source.slice(start, end);
 
@@ -41,6 +41,7 @@ async function callRoute({allow = "1", body = {keep: 2, confirm: "PURGE"}, indic
     const {readJsonBody, portArg, enqueueAt, extractAtResponse, sendJson, process} = deps;
     ${helper}
     ${block}
+    await apiRouteSmsPurge(req, res, url);
   })();`);
   await run({pathname: "/api/sms-purge"}, {method: "POST"}, res, deps);
   return {res, commands, remaining: listing()};

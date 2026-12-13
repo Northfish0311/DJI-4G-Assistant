@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const { parseVoiceNetwork } = require('../web/voice-network');
 const { parseVoiceIdentity, parseClcc, atAccepted } = require('../web/server');
 const source = fs.readFileSync(path.join(__dirname, '../web/server.js'), 'utf8');
-const enable = source.slice(source.indexOf('  if (url.pathname === "/api/call-ims-enable"'), source.indexOf('  if (url.pathname === "/api/call-ims-restore"'));
+const enable = source.slice(source.indexOf("async function apiRouteCallImsEnable("), source.indexOf("async function apiRouteCallImsRestore("));
 async function runCase({ allowed = true, confirm = 'ENABLEIMS', firmware = 'QDC507GLEFM21', active = false, readback = 1 } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-setup-'));
   const commands = [];
@@ -25,7 +25,8 @@ async function runCase({ allowed = true, confirm = 'ENABLEIMS', firmware = 'QDC5
   });
   vm.runInContext(source.slice(source.indexOf('function featureLocked('), source.indexOf('// Defence in depth')), context);
   try {
-    await vm.runInContext('(async function(req,res,url){' + enable + '})', context)({ method: 'POST' }, {}, { pathname: '/api/call-ims-enable' });
+    vm.runInContext(enable, context);
+    await context.apiRouteCallImsEnable({ method: 'POST' }, {}, { pathname: '/api/call-ims-enable' });
     const backups = fs.existsSync(path.join(directory, '.local/voice-ims-backups')) ? fs.readdirSync(path.join(directory, '.local/voice-ims-backups')) : [];
     return { ...reply, commands, backups };
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }

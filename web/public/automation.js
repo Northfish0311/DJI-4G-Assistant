@@ -70,7 +70,8 @@ async function quickStart() {
 }
 
 async function monitorCard() {
-  if (!state.started || state.busy || state.cardMonitorBusy || document.hidden || state.callStatusData?.callStateUncertain || state.callStatusData?.voiceCalls?.length) return;
+  const viewId = document.querySelector(".view.active")?.id;
+  if (!state.started || !["overview", "euicc", "sms", "calls"].includes(viewId) || state.busy || state.cardMonitorBusy || document.hidden || state.callStatusData?.callStateUncertain || state.callStatusData?.voiceCalls?.length) return;
   state.cardMonitorBusy = true;
   try {
     const ports = String((await requestAction("ports")).data.stdout || "").trim();

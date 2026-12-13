@@ -8,7 +8,8 @@ const { EventEmitter } = require("node:events");
 
 const source = fs.readFileSync(path.join(__dirname, "../web/server.js"), "utf8");
 const logs = [];
-const context = vm.createContext({ Buffer, process: { env: {} }, console: { error: (...args) => logs.push(args) } });
+const {createStaticCache} = require("../web/static-cache");
+const context = vm.createContext({ Buffer, createStaticCache, process: { env: {} }, console: { error: (...args) => logs.push(args) } });
 vm.runInContext([
   source.slice(source.indexOf("function sendJson("), source.indexOf("function sendFile(")),
   source.slice(source.indexOf("const MAX_BODY_BYTES"), source.indexOf("async function handleApi(")),

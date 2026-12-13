@@ -63,7 +63,9 @@ async function defaultIpv4Route() {
   return defaultRoutePending;
 }
 const { createEuiccInventoryCache } = require("./euicc-inventory-cache");
-const { consoleAccess } = require("./console-addresses");
+const { createConsoleAddressCache } = require("./console-addresses");
+const { createStaticCache } = require("./static-cache");
+const cachedConsoleAccess = createConsoleAddressCache(() => os.networkInterfaces());
 const {
   VoiceRuntimeManager,
   parseUsbComposition,
@@ -158,7 +160,7 @@ function primaryConsoleUrl() {
 
 function consoleAddresses() {
   const address = server.address();
-  return consoleAccess(address?.address || host, address?.port || port, os.networkInterfaces());
+  return cachedConsoleAccess(address?.address || host, address?.port || port);
 }
 
 function pairingServiceName() {
@@ -214,7 +216,7 @@ function sendJson(res, status, body) {
 // The console pages are a few hundred KB of static text. Keep each file in memory with
 // its compressed forms and revalidate by size and modification time, so a page opened
 // again costs one 304 instead of the whole bundle, and an upgrade is never served stale.
-const staticCache = new Map();
+const staticCache = createStaticCache({ maxEntries: 64, maxBytes: 32 * 1024 * 1024 });
 const staticTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -238,9 +240,12 @@ function sendFile(req, res, filePath) {
       const accepted = String(req.headers["accept-encoding"] || "");
       const textual = ext in staticTypes;
       const encoding = textual && /\bbr\b/.test(accepted) ? "br" : textual && /\bgzip\b/.test(accepted) ? "gzip" : "";
-      if (encoding && !entry[encoding]) entry[encoding] = encoding === "br"
-        ? zlib.brotliCompressSync(entry.data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } })
-        : zlib.gzipSync(entry.data, { level: 9 });
+      if (encoding && !entry[encoding]) {
+        entry[encoding] = encoding === "br"
+          ? zlib.brotliCompressSync(entry.data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6 } })
+          : zlib.gzipSync(entry.data, { level: 9 });
+        staticCache.refresh(filePath);
+      }
       const body = encoding ? entry[encoding] : entry.data;
       if (encoding) headers["content-encoding"] = encoding;
       headers["content-length"] = body.length;
@@ -248,6 +253,7 @@ function sendFile(req, res, filePath) {
       res.end(req.method === "HEAD" ? undefined : body);
     };
     if (entry && entry.mtimeMs === stat.mtimeMs && entry.size === stat.size) return finish();
+    if (entry) staticCache.delete(filePath);
     fs.readFile(filePath, (error, data) => {
       if (error) return notFound();
       entry = { mtimeMs: stat.mtimeMs, size: stat.size, data, etag: `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"` };
@@ -1360,686 +1366,648 @@ function handleRequestError(req, res, error) {
   });
 }
 
-async function handleApi(req, res, url) {
-  if (url.pathname === "/api/health") {
-    // Anyone on the LAN can reach this without the password, so the unauthenticated answer
-    // carries only what the page needs to decide whether to ask for it: the mode ("local" or
-    // "lan") decides the wording, while the machine name and every LAN address stay behind
-    // the password.
-    const authorized = isAuthorized(req);
-    const access = consoleAddresses();
-    sendJson(res, 200, {
-      ok: true,
-      name: "DJI 4G Assistant for Windows",
-      version: APP_VERSION,
-      // Bumped whenever the console API changes shape. Clients compare it instead of
-      // guessing from a failed request why the page and the server disagree.
-      apiVersion: CONSOLE_API_VERSION,
-      time: new Date().toISOString(),
-      ...(authorized ? {host: os.hostname(), ...access} : {accessMode: access.accessMode}),
-      authRequired: Boolean(consoleToken),
-      ...featureFlags(),
-    });
+// Each endpoint has one named handler; method restrictions stay beside the route.
+
+async function apiRoutePairing(req, res, url) {
+  const access = consoleAddresses();
+  if (!access.pairingAvailable) {
+    sendJson(res, 409, { ok: false, code: access.pairingReason, error: access.pairingReason === "LOCAL_ONLY"
+      ? "This service is available only on this Windows computer. Open the desktop app for LAN pairing."
+      : "No suitable LAN address is available. Connect Windows and the phone or tablet to the same trusted Wi-Fi or wired LAN." });
     return;
   }
-
-  // Check the password before the throttle so a correct one always works: the lockout is
-  // meant to slow guessing, and it should not make the owner wait a minute after a few typos.
-  const authorized = isAuthorized(req);
-  if (requestToken(req)) noteLogin(req, authorized);
-  if (!authorized) {
-    if (loginBlocked(req)) {
-      res.setHeader("retry-after", String(Math.ceil(LOGIN_WINDOW_MS / 1000)));
-      sendJson(res, 429, { ok: false, error: "Too many failed attempts. Wait a minute and try again." });
-      return;
-    }
-    sendJson(res, 401, {
-      ok: false,
-      error: "Unauthorized",
-      authRequired: true,
-    });
+  if (!consoleToken) {
+    sendJson(res, 409, { ok: false, error: "Pairing requires CONSOLE_TOKEN. The Windows desktop app configures it automatically." });
     return;
   }
+  const baseUrl = access.primaryUrl;
+  const deepLink = buildPairingDeepLink(baseUrl, consoleToken);
+  const qrDataUrl = await QRCode.toDataURL(deepLink, {
+    errorCorrectionLevel: "M",
+    margin: 1,
+    width: 360,
+    color: { dark: "#111114", light: "#FFFFFF" },
+  });
+  sendJson(res, 200, {
+    ok: true,
+    name: pairingServiceName(),
+    url: baseUrl,
+    token: consoleToken,
+    deepLink,
+    qrDataUrl,
+  });
+  return;
+}
 
-  if (url.pathname === "/api/pairing") {
-    const access = consoleAddresses();
-    if (!access.pairingAvailable) {
-      sendJson(res, 409, { ok: false, code: access.pairingReason, error: access.pairingReason === "LOCAL_ONLY"
-        ? "This service is available only on this Windows computer. Open the desktop app for LAN pairing."
-        : "No suitable LAN address is available. Connect Windows and the phone or tablet to the same trusted Wi-Fi or wired LAN." });
-      return;
-    }
-    if (!consoleToken) {
-      sendJson(res, 409, { ok: false, error: "Pairing requires CONSOLE_TOKEN. The Windows desktop app configures it automatically." });
-      return;
-    }
-    const baseUrl = access.primaryUrl;
-    const deepLink = buildPairingDeepLink(baseUrl, consoleToken);
-    const qrDataUrl = await QRCode.toDataURL(deepLink, {
-      errorCorrectionLevel: "M",
-      margin: 1,
-      width: 360,
-      color: { dark: "#111114", light: "#FFFFFF" },
-    });
-    sendJson(res, 200, {
-      ok: true,
-      name: pairingServiceName(),
-      url: baseUrl,
-      token: consoleToken,
-      deepLink,
-      qrDataUrl,
-    });
+async function apiRouteStockModuleProbe(req, res, url) {
+  const result = await enqueueSerial(() => originalUsb.inspect());
+  sendJson(res, 200, result);
+  return;
+}
+
+async function apiRouteStockModuleConvert(req, res, url) {
+  if (featureLocked(res, "ALLOW_STOCK_BOOTSTRAP", "Original-module conversion is locked. Start the dedicated original-module setup launcher first.")) return;
+  const body = await readJsonBody(req);
+  if (String(body.confirm || "").toUpperCase() !== "CONVERT") {
+    sendJson(res, 400, { ok: false, error: "Confirm CONVERT before changing the USB identity." });
     return;
   }
+  let baselineFile = null;
+  const result = await enqueueSerial(() => originalUsb.convert({
+    onBaseline: (snapshot) => {
+      baselineFile = saveStockBaseline(snapshot);
+    },
+  }));
+  sendJson(res, 200, { ...result, baselineFile });
+  return;
+}
 
-  if (url.pathname === "/api/stock-module-probe") {
-    const result = await enqueueSerial(() => originalUsb.inspect());
-    sendJson(res, 200, result);
+async function apiRouteStockModuleUsbnet(req, res, url) {
+  if (featureLocked(res, "ALLOW_STOCK_BOOTSTRAP", "Original-module setup is locked. Start the dedicated original-module setup launcher first.")) return;
+  const body = await readJsonBody(req);
+  if (String(body.confirm || "").toUpperCase() !== "USBNET") {
+    sendJson(res, 400, { ok: false, error: "Confirm USBNET before changing the USB networking mode." });
     return;
   }
-
-  if (url.pathname === "/api/stock-module-convert" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_STOCK_BOOTSTRAP", "Original-module conversion is locked. Start the dedicated original-module setup launcher first.")) return;
-    const body = await readJsonBody(req);
-    if (String(body.confirm || "").toUpperCase() !== "CONVERT") {
-      sendJson(res, 400, { ok: false, error: "Confirm CONVERT before changing the USB identity." });
-      return;
-    }
-    let baselineFile = null;
-    const result = await enqueueSerial(() => originalUsb.convert({
-      onBaseline: (snapshot) => {
-        baselineFile = saveStockBaseline(snapshot);
-      },
-    }));
-    sendJson(res, 200, { ...result, baselineFile });
-    return;
-  }
-
-  if (url.pathname === "/api/stock-module-usbnet" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_STOCK_BOOTSTRAP", "Original-module setup is locked. Start the dedicated original-module setup launcher first.")) return;
-    const body = await readJsonBody(req);
-    if (String(body.confirm || "").toUpperCase() !== "USBNET") {
-      sendJson(res, 400, { ok: false, error: "Confirm USBNET before changing the USB networking mode." });
-      return;
-    }
-    const portName = portArg(url);
-    // One serial session: a status poll landing between the write and the reboot would
-    // otherwise observe (or disturb) a configuration that is still being applied.
-    const outcome = await enqueueSerial(async () => {
-      const baseline = await runAtCommands(portName, ["AT+QCFG=\"usbcfg\"", "AT+QCFG=\"usbnet\""], 30000);
-      if (!baseline.ok || !isTargetUsbConfig(baseline.stdout)) {
-        return { status: 409, body: { ok: false, error: "The AT port did not report target USB identity 2C7C:0125. Reconnect the converted module and run Find AT first.", baseline } };
-      }
-      const write = await runAtCommands(portName, ["AT+QCFG=\"usbnet\",1"], 30000);
-      if (!write.ok || !/(^|\r?\n)OK(\r?\n|$)/i.test(write.stdout)) {
-        return { status: 502, body: { ok: false, error: "The module rejected usbnet=1. No reboot command was sent.", write } };
-      }
-      await runAtCommands(portName, ["AT+CFUN=1,1"], 15000);
-      return { status: 200, body: { ok: true, baseline, write, message: "usbnet=1 was accepted and a modem restart was requested. Reconnect after the module finishes restarting." } };
-    });
-    sendJson(res, outcome.status, outcome.body);
-    return;
-  }
-
-  if (url.pathname === "/api/ports") {
-    const result = await runPowerShell(["-Command", "[System.IO.Ports.SerialPort]::GetPortNames() | Sort-Object"]);
-    sendJson(res, 200, result);
-    return;
-  }
-
-  if (url.pathname === "/api/device-check") {
-    const result = await runPowerShell(["-File", script("read-only-device-check.ps1")], 45000);
-    sendJson(res, 200, result);
-    return;
-  }
-
-  if (url.pathname === "/api/find-at") {
-    const result = await enqueueSerial(() => runPowerShell(["-File", script("find-at-port.ps1")], 30000));
-    const found = String(result.stdout || "").match(/AT_PORT=(COM\d+)/i);
-    const snapshot = [...String(result.stdout || "").matchAll(/^PORT_SNAPSHOT=((?:COM\d+(?:,COM\d+)*)?)\r?$/gim)].pop();
-    detectedAtPort = found ? found[1].toUpperCase() : "";
-    invalidateEuiccInventory();
-    sendJson(res, 200, { ...result, port: detectedAtPort || null,
-      ports: snapshot ? snapshot[1].split(",").filter(Boolean) : undefined,
-      usbDetected: /^MODEM_USB_PRESENT=1\s*$/m.test(result.stdout || "") });
-    return;
-  }
-
-  if (url.pathname === "/api/baseline") {
-    const result = await enqueueSerial(() => runPowerShell(["-File", script("at-baseline.ps1"), "-PortName", portArg(url)], 60000));
-    sendJson(res, 200, result);
-    return;
-  }
-
-  if (url.pathname === "/api/module-status") {
-    const startup = url.searchParams.get("startup") === "1";
-    const brief = url.searchParams.get("brief") === "1";
-    // Keep the initial summary and final SIM fingerprint in one serial session.
-    const commands = startup ? [
-      "ATI", "AT+COPS?", "AT+CEREG?", "AT+CSQ", "AT+QTEMP", "AT+QNWINFO",
-      "AT+CGPADDR=1", "AT+QCFG=\"usbnet\"", "AT+CPIN?", "AT+QCCID",
-    ] : brief ? ["AT+CPIN?", "AT+COPS?", "AT+CEREG?", "AT+CSQ", "AT+QTEMP", "AT+QNWINFO", "AT+CGPADDR=1"] : [
-      "ATI",
-      "AT+CPIN?",
-      "AT+CIMI",
-      "AT+COPS?",
-      "AT+CEREG?",
-      "AT+CGREG?",
-      "AT+CSQ",
-      "AT+QTEMP",
-      "AT+QNWINFO",
-      "AT+QENG=\"servingcell\"",
-      "AT+CGDCONT?",
-      "AT+CGACT?",
-      "AT+CGPADDR=1",
-      "AT+QCFG=\"usbnet\"",
-      "AT+QNETDEVSTATUS?",
-    ];
-    const result = await enqueueAt(portArg(url), commands, brief && !startup ? 30000 : 60000);
-    sendJson(res, 200, { ...result, temperature: parseModuleTemperature(result.stdout), ...(startup ? {card: parseCardPresence(result)} : {}) });
-    return;
-  }
-
-  if (url.pathname === "/api/module-temperature") {
-    const result = await enqueueAt(portArg(url), ["AT+QTEMP"], 15000);
-    sendJson(res, 200, { ...result, temperature: parseModuleTemperature(result.stdout) });
-    return;
-  }
-
-  if (url.pathname === "/api/card-status") {
-    const result = await enqueueAt(portArg(url), ["AT+CPIN?", "AT+QCCID"], 15000);
-    sendJson(res, 200, parseCardPresence(result));
-    return;
-  }
-
-  if (url.pathname === "/api/call-status") {
-    const portName = portArg(url);
-    const brief = url.searchParams?.get("brief") === "1";
-    const result = await enqueueAt(portName, brief ? ["AT+CLCC", "AT+CPAS"] : ["AT+CLCC", "AT+CPAS", "AT+CLIP?"], 30000);
-    const snapshot = parseCallStatusResult(result);
-    const clipMatch = String(result.stdout || "").match(/\+CLIP:\s*(\d+)/i);
-    if (voiceRuntime.routeActive && snapshot.ok && !hasVoiceSession(snapshot) && snapshot.activity === 0) {
-      enqueueVoice(async () => {
-        if (!voiceRuntime.routeActive) return;
-        // A new call may have arrived while another voice operation held the queue.
-        const latest = parseCallStatusResult(await enqueueAt(portName, ["AT+CLCC", "AT+CPAS"], 20000));
-        if (latest.ok && !hasVoiceSession(latest) && latest.activity === 0) await voiceRuntime.stopRoute();
-      }).catch((error) => console.error("VOICE_ROUTE_STOP", error.message));
-    }
-    sendJson(res, 200, {
-      ...snapshot,
-      callerIdEnabled: clipMatch ? Number(clipMatch[1]) === 1 : null,
-      voiceRouteActive: voiceRuntime.routeActive,
-    });
-    return;
-  }
-
-  if (url.pathname === "/api/call-end-reason") {
-    const result = await enqueueAt(portArg(url), ["AT+CEER", 'AT+QCFG="ims"', "AT+CEREG?", "AT+CREG?", "AT+CGDCONT?", "AT+CGACT?"], 45000);
-    sendJson(res, 200, { ...redactModemIdentifiers(result), voiceNetwork: parseVoiceNetwork(result.stdout) });
-    return;
-  }
-
-  if (url.pathname === "/api/call-capabilities") {
-    const result = await enqueueAt(portArg(url), ["ATI", "AT+GMR", "AT+CGSN", "AT+CLIP?", "AT+QPCMV=?", "AT+QCFG=\"usbcfg\"", "AT+QCFG=\"usbnet\"", "AT+QCFG=\"ims\"", "AT+CEREG?", "AT+CREG?", "AT+CGDCONT?", "AT+CGACT?"], 60000);
-    const pnp = await voicePnpStatus();
-    const runtime = await enqueueVoice(() => voiceRuntime.status());
-    const qpcmvAdvertised = /\+QPCMV:\s*\(/i.test(result.stdout || "");
-    const qpcmvKnownBlocked = /QDC507GLEFM21/i.test(result.stdout || "");
-    let imsBackupAvailable = false;
-    try { imsBackupAvailable = Boolean(latestVoiceImsBackup(parseVoiceIdentity(result.stdout))); } catch {}
-    sendJson(res, 200, {
-      ...redactModemIdentifiers(result),
-      callerIdSupported: /\+CLIP:/i.test(result.stdout || ""),
-      callerIdEnabled: /\+CLIP:\s*[01]\b/i.test(result.stdout || "") ? /\+CLIP:\s*1\b/i.test(result.stdout || "") : null,
-      qpcmvAdvertised,
-      qpcmvKnownBlocked,
-      standardUsbAudio: pnp.standardUsbAudio,
-      voiceUsb: pnp,
-      runtime,
-      voiceSetupSupported: /QDC507GLEFM21/i.test(result.stdout || ""),
-      voiceNetwork: parseVoiceNetwork(result.stdout),
-      imsBackupAvailable,
-    });
-    return;
-  }
-
-  if (url.pathname === "/api/voice-runtime-status") {
-    const [runtime, pnp] = await Promise.all([enqueueVoice(() => voiceRuntime.status()), voicePnpStatus()]);
-    sendJson(res, 200, { ok: true, runtime, voiceUsb: pnp });
-    return;
-  }
-
-  if (url.pathname === "/api/voice-download-status") {
-    sendJson(res, 200, { ok: true, ...voiceRuntime.downloadProgress });
-    return;
-  }
-
-  if (url.pathname === "/api/voice-runtime-download" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice runtime setup is disabled on this local server.")) return;
-    const body = await readJsonBody(req);
-    if (String(body.confirm || "").toUpperCase() !== "DOWNLOADVOICE") {
-      sendJson(res, 400, { ok: false, error: "Confirm DOWNLOADVOICE before downloading the pinned voice runtime." });
-      return;
-    }
-    try {
-      const result = await enqueueVoice(() => voiceRuntime.download());
-      sendJson(res, 200, result);
-    } catch (error) {
-      const code = /^VOICE_DOWNLOAD_(?:NETWORK|HTTP|INTEGRITY|STORAGE)$/.test(error.code) ? error.code : "VOICE_DOWNLOAD_STORAGE";
-      sendJson(res, 502, { ok: false, code, error: code === "VOICE_DOWNLOAD_INTEGRITY"
-        ? "Voice file verification failed. No module setting was changed."
-        : code === "VOICE_DOWNLOAD_STORAGE" ? "Voice files could not be saved. Check free space and app permissions."
-          : "Could not download voice files from GitHub. Check connectivity and retry; verified files are reused." });
-    }
-    return;
-  }
-
-  if (url.pathname === "/api/call-ims-enable" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice setup is disabled on this local server.")) return;
-    const body = await readJsonBody(req);
-    if (String(body.confirm || "").toUpperCase() !== "ENABLEIMS") {
-      sendJson(res, 400, { ok: false, error: "Confirm ENABLEIMS before changing persistent IMS configuration and restarting the module." });
-      return;
-    }
-    const result = await enqueueSerial(async () => {
-      const portName = portArg(url);
-      const baseline = await runAtCommands(portName, ["ATI", "AT+CGSN", "AT+CLCC", 'AT+QCFG="ims"'], 30000);
-      if (parseClcc(baseline.stdout).some(call => call.isVoice && call.state !== "disconnected")) return { ok: false, error: "End the voice call before changing IMS." };
-      let identity;
-      try { identity = parseVoiceIdentity(baseline.stdout); }
-      catch { return { ok: false, code: "VOICE_SETUP_UNSUPPORTED", error: "IMS setup only supports verified QDC507GLEFM21 firmware." }; }
-      const network = parseVoiceNetwork(baseline.stdout);
-      if (!atAccepted(baseline) || network.imsMode === null) return { ok: false, error: "The module did not return a valid IMS baseline." };
-      if (network.imsMode === 1) return { ok: true, alreadyEnabled: true, voiceNetwork: network };
-      const directory = path.join(dataRoot, ".local", "voice-ims-backups");
-      fs.mkdirSync(directory, { recursive: true });
-      const filename = "ims-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
-      fs.writeFileSync(path.join(directory, filename), JSON.stringify({ schemaVersion: 1, module: identity, imsMode: network.imsMode, restoreCommand: 'AT+QCFG="ims",' + network.imsMode }, null, 2), { flag: "wx" });
-      const write = await runAtCommands(portName, ['AT+QCFG="ims",1'], 15000);
-      if (!atAccepted(write)) return { ok: false, error: "The module rejected IMS enable. No reboot was requested.", backup: filename };
-      const readback = await runAtCommands(portName, ['AT+QCFG="ims"'], 15000);
-      if (!atAccepted(readback) || parseVoiceNetwork(readback.stdout).imsMode !== 1) return { ok: false, error: "IMS readback did not match. No reboot was requested.", backup: filename };
-      const reboot = await runAtCommands(portName, ["AT+CFUN=1,1"], 15000);
-      return { ok: true, backup: filename, rebootRequested: true, rebootAccepted: atAccepted(reboot), voiceNetwork: parseVoiceNetwork(readback.stdout) };
-    });
-    sendJson(res, result.ok ? 200 : 502, result);
-    return;
-  }
-
-  if (url.pathname === "/api/call-ims-restore" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice setup is disabled on this local server.")) return;
-    const body = await readJsonBody(req);
-    if (String(body.confirm || "").toUpperCase() !== "RESTOREIMS") {
-      sendJson(res, 400, { ok: false, error: "Confirm RESTOREIMS before restoring the matching module IMS backup and restarting." });
-      return;
-    }
-    const result = await enqueueSerial(async () => {
-      const portName = portArg(url);
-      const baseline = await runAtCommands(portName, ["ATI", "AT+CGSN", "AT+CLCC", 'AT+QCFG="ims"'], 30000);
-      if (parseClcc(baseline.stdout).some(call => call.isVoice && call.state !== "disconnected")) return { ok: false, error: "End the voice call before restoring IMS." };
-      let identity;
-      try { identity = parseVoiceIdentity(baseline.stdout); }
-      catch { return { ok: false, code: "VOICE_SETUP_UNSUPPORTED", error: "IMS restore only supports verified QDC507GLEFM21 firmware." }; }
-      const matched = latestVoiceImsBackup(identity);
-      if (!matched) return { ok: false, error: "No local IMS backup matches this module." };
-      if (parseVoiceNetwork(baseline.stdout).imsMode === matched.backup.imsMode) return { ok: true, alreadyRestored: true };
-      const write = await runAtCommands(portName, ['AT+QCFG="ims",' + matched.backup.imsMode], 15000);
-      const readback = await runAtCommands(portName, ['AT+QCFG="ims"'], 15000);
-      if (!atAccepted(write) || !atAccepted(readback) || parseVoiceNetwork(readback.stdout).imsMode !== matched.backup.imsMode) return { ok: false, error: "IMS restore was not verified. No reboot was requested." };
-      const reboot = await runAtCommands(portName, ["AT+CFUN=1,1"], 15000);
-      return { ok: true, backup: matched.filename, rebootRequested: true, rebootAccepted: atAccepted(reboot) };
-    });
-    sendJson(res, result.ok ? 200 : 502, result);
-    return;
-  }
-
-  if (url.pathname === "/api/voice-usb-enable" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice USB setup is disabled on this local server.")) return;
-    const body = await readJsonBody(req);
-    if (String(body.confirm || "").toUpperCase() !== "VOICEUSB") {
-      sendJson(res, 400, { ok: false, error: "Confirm VOICEUSB before persistent QADBKEY authorization and USB composition changes." });
-      return;
-    }
-    const local = await voiceRuntime.localStatus();
-    if (!local.downloaded) {
-      sendJson(res, 409, { ok: false, error: "Download and verify the pinned voice runtime before changing the module.", runtime: local });
-      return;
-    }
-    const portName = portArg(url);
-    // Identity, QADBKEY, the protected write, the readback and the reboot form one
-    // transaction: an interleaved status poll could read a half-applied composition.
-    const outcome = await enqueueSerial(async () => {
-      const baseline = await runAtCommands(portName, ["ATI", "AT+GMR", "AT+CGMM", "AT+CGSN", "AT+QCFG=\"usbcfg\""], 45000);
-      if (!baseline.ok) {
-        return { status: 502, body: { ok: false, error: "Could not read the module identity and USB baseline.", baseline: redactModemIdentifiers(baseline) } };
-      }
-      let identity;
-      let current;
-      let target;
-      try {
-        identity = parseVoiceIdentity(baseline.stdout);
-        current = parseUsbComposition(baseline.stdout);
-        target = voiceUsbTarget(current);
-      } catch (error) {
-        return { status: 409, body: { ok: false, error: error.message } };
-      }
-      if (sameUsbComposition(current, target)) {
-        return { status: 200, body: { ok: true, alreadyEnabled: true, message: "ADB and UAC flags are already enabled. Bind WinUSB only to the ADB MI_06 interface if Windows still cannot open ADB.", imeiSuffix: identity.imei.slice(-4) } };
-      }
-
-      const saved = saveVoiceUsbBackup("before-voice-usb-enable", identity, current);
-      let authorization = { required: current.flags[5] === 0, accepted: current.flags[5] === 1 };
-      if (current.flags[5] === 0) {
-        const challengeResult = await runAtCommands(portName, ["AT+QADBKEY?"], 20000);
-        let challenge;
-        try { challenge = parseQadbChallenge(challengeResult.stdout); }
-        catch (error) {
-          return { status: 502, body: { ok: false, error: error.message, backup: voiceBackupSummary(saved), note: "No USBCFG write or reboot was attempted." } };
-        }
-        const password = legacyQadbPassword(challenge);
-        const unlockedRaw = await runAtCommands(portName, ["AT+QADBKEY=\"" + password + "\""], 20000);
-        const unlocked = redactAtResult(unlockedRaw, [challenge, password]);
-        if (!atAccepted(unlockedRaw)) {
-          return { status: 502, body: { ok: false, error: "The module rejected QADBKEY authorization.", authorization: unlocked, backup: voiceBackupSummary(saved), note: "No USBCFG write or reboot was attempted." } };
-        }
-        authorization = { required: true, accepted: true };
-      }
-
-      const write = await runAtCommands(portName, [usbCompositionCommand(target)], 30000);
-      if (!atAccepted(write)) {
-        return { status: 502, body: { ok: false, error: "The module rejected the protected ADB/UAC USB composition.", write, authorization, backup: voiceBackupSummary(saved), note: "QADBKEY authorization may remain persistent even though USB flags were not changed." } };
-      }
-      const readback = await runAtCommands(portName, ["AT+QCFG=\"usbcfg\""], 20000);
-      let observed;
-      try { observed = parseUsbComposition(readback.stdout); } catch {}
-      if (!atAccepted(readback) || !sameUsbComposition(observed, target)) {
-        return { status: 502, body: { ok: false, error: "USBCFG readback did not exactly match the protected target, so no reboot was sent.", write, readback, authorization, backup: voiceBackupSummary(saved) } };
-      }
-      const reboot = await runAtCommands(portName, ["AT+CFUN=1,1"], 15000);
-      invalidateVoicePnp();
-      return { status: 200, body: { ok: true, authorization, backup: voiceBackupSummary(saved), rebootRequested: true, rebootAccepted: atAccepted(reboot), message: "ADB and UAC were enabled with the existing VID/PID and all unrelated flags preserved. Reconnect the module after it restarts." } };
-    });
-    sendJson(res, outcome.status, outcome.body);
-    return;
-  }
-
-  if (url.pathname === "/api/voice-usb-restore" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice USB restore is disabled on this local server.")) return;
-    const body = await readJsonBody(req);
-    if (String(body.confirm || "").toUpperCase() !== "RESTOREVOICE") {
-      sendJson(res, 400, { ok: false, error: "Confirm RESTOREVOICE before restoring the latest matching USB backup." });
-      return;
-    }
-    const portName = portArg(url);
-    // Baseline, the restore write, its readback and the reboot stay in one session.
-    const outcome = await enqueueSerial(async () => {
-      const baseline = await runAtCommands(portName, ["ATI", "AT+GMR", "AT+CGMM", "AT+CGSN", "AT+CLCC", "AT+QCFG=\"usbcfg\""], 45000);
-      if (parseClcc(baseline.stdout).some((call) => call.isVoice && call.state !== "disconnected")) {
-        return { status: 409, body: { ok: false, error: "End the current voice call before restoring USB settings." } };
-      }
-      let identity;
-      let current;
-      try {
-        identity = parseVoiceIdentity(baseline.stdout);
-        current = parseUsbComposition(baseline.stdout);
-      } catch (error) {
-        return { status: 409, body: { ok: false, error: error.message } };
-      }
-      const matched = latestVoiceUsbBackup(identity, current);
-      if (!matched) {
-        return { status: 404, body: { ok: false, error: "No local USB backup matches this module IMEI and VID/PID." } };
-      }
-      const target = { vendorId: Number(matched.backup.usb.vendorId), productId: Number(matched.backup.usb.productId), flags: matched.backup.usb.flags.map(Number) };
-      if (sameUsbComposition(current, target)) {
-        return { status: 200, body: { ok: true, alreadyRestored: true, backup: voiceBackupSummary(matched) } };
-      }
-      const protective = saveVoiceUsbBackup("before-voice-usb-restore", identity, current);
-      const write = await runAtCommands(portName, [usbCompositionCommand(target)], 30000);
-      if (!atAccepted(write)) {
-        return { status: 502, body: { ok: false, error: "The module rejected the saved USB composition.", write, backup: voiceBackupSummary(matched), protectiveBackup: voiceBackupSummary(protective) } };
-      }
-      const readback = await runAtCommands(portName, ["AT+QCFG=\"usbcfg\""], 20000);
-      let observed;
-      try { observed = parseUsbComposition(readback.stdout); } catch {}
-      if (!atAccepted(readback) || !sameUsbComposition(observed, target)) {
-        return { status: 502, body: { ok: false, error: "Restore readback did not exactly match the backup, so no reboot was sent.", readback, protectiveBackup: voiceBackupSummary(protective) } };
-      }
-      const reboot = await runAtCommands(portName, ["AT+CFUN=1,1"], 15000);
-      invalidateVoicePnp();
-      return { status: 200, body: { ok: true, backup: voiceBackupSummary(matched), protectiveBackup: voiceBackupSummary(protective), rebootRequested: true, rebootAccepted: atAccepted(reboot), message: "The saved USB composition was restored. QADBKEY authorization is persistent and may remain authorized." } };
-    });
-    sendJson(res, outcome.status, outcome.body);
-    return;
-  }
-
-  if (url.pathname === "/api/voice-runtime-prepare" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice runtime preparation is disabled on this local server.")) return;
-    const body = await readJsonBody(req);
-    if (String(body.confirm || "").toUpperCase() !== "PREPAREVOICE") {
-      sendJson(res, 400, { ok: false, error: "Confirm PREPAREVOICE before loading the temporary QDC507 voice runtime." });
-      return;
-    }
-    const pnp = await voicePnpStatus();
-    if (!pnp.adbWinUsb) {
-      sendJson(res, 409, { ok: false, error: "Windows has not bound WinUSB to the QDC507 ADB MI_06 child interface. Do not replace the composite parent or any modem/network/audio interface.", voiceUsb: pnp });
-      return;
-    }
-    const result = await enqueueVoice(() => voiceRuntime.prepare());
-    sendJson(res, 200, result);
-    return;
-  }
-
-  if (url.pathname === "/api/voice-route-start" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice audio routing is disabled on this local server.")) return;
-    const body = await readJsonBody(req);
-    if (String(body.confirm || "").toUpperCase() !== "AUDIO") {
-      sendJson(res, 400, { ok: false, error: "Confirm AUDIO before opening the live call audio route." });
-      return;
-    }
-    const portName = portArg(url);
-    const baseline = parseCallStatusResult(await enqueueAt(portName, ["AT+GMR", "AT+CLCC"], 20000));
-    if (!baseline.ok) {
-      sendJson(res, 502, { ok: false, code: baseline.code, error: "Call status could not be verified. The voice route was not changed." });
-      return;
-    }
-    const active = baseline.voiceCalls.some((call) => ["active", "held"].includes(call.state));
-    if (!active) {
-      sendJson(res, 409, { ok: false, error: "Connect or answer a voice call before starting audio." });
-      return;
-    }
-    const firmware = extractAtResponse(baseline, "AT+GMR");
-    if (!atAccepted({ ok: baseline.ok, stdout: firmware }) || !/^\s*QDC507GLEFM21\s*$/m.test(firmware)) {
-      sendJson(res, 409, { ok: false, error: "The live module firmware is not the verified QDC507GLEFM21. The voice route was not changed." });
-      return;
-    }
-    // ADB and audio capture verify the real interfaces without a slow full Windows inventory.
-    const result = await enqueueVoice(() => voiceRuntime.startRoute());
-    sendJson(res, 200, result);
-    return;
-  }
-
-  if (url.pathname === "/api/voice-route-stop" && req.method === "POST") {
-    if (!voiceRuntime.routeActive) {
-      sendJson(res, 200, { ok: true, active: false, alreadyStopped: true });
-      return;
-    }
-    const result = await enqueueVoice(() => voiceRuntime.stopRoute());
-    sendJson(res, 200, result);
-    return;
-  }
-
-  if (url.pathname === "/api/call-action" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_CALL_ACTIONS", "Call controls are disabled on this local server.")) return;
-    const callAction = buildCallAction(await readJsonBody(req));
-    if (!callAction) {
-      sendJson(res, 400, { ok: false, error: "Invalid call action, number, DTMF digits, or confirmation." });
-      return;
-    }
-    const outcome = await enqueueSerial(async () => {
-      const result = await runAtCommands(portArg(url), callAction.commands, 30000);
-      const accepted = atAccepted(result);
-      if (accepted || callAction.action !== "dial") return { result, accepted };
-      const diagnostic = await runAtCommands(portArg(url), ["AT+CEER", 'AT+QCFG="ims"', "AT+CEREG?", "AT+CREG?", "AT+CGDCONT?", "AT+CGACT?"], 30000);
-      return { result, accepted, voiceNetwork: parseVoiceNetwork(diagnostic.stdout) };
-    }, {priority: 10, waitMs: 30000});
-    const { result, accepted, voiceNetwork } = outcome;
-    if (accepted && ["hangup", "reject"].includes(callAction.action) && voiceRuntime.routeActive) {
-      enqueueVoice(() => voiceRuntime.stopRoute()).catch((error) => console.error("VOICE_ROUTE_STOP", error.message));
-    }
-    sendJson(res, accepted ? 200 : 502, { ...result, ok: accepted, action: callAction.action, postDial: callAction.postDial || "", ...(voiceNetwork ? { voiceNetwork } : {}) });
-    return;
-  }
-
-  if (url.pathname === "/api/default-route") {
-    const value = await defaultIpv4Route();
-    sendJson(res, value.ok ? 200 : 503, value);
-    return;
-  }
-
-  if (url.pathname === "/api/sms-watch" && req.method === "POST") {
-    const port = portArg(url), body = await readJsonBody(req);
-    if (port !== detectedAtPort || !/^[a-f0-9]{64}$/.test(body.signature || "") ||
-        !["SM", "ME", "MT"].includes(body.store) || !fs.existsSync(smsExe)) {
-      sendJson(res, 200, {ok:true, unavailable:true}); return;
-    }
-    const notice = await smsGate.watch(port);
-    const match = /^(SM|ME|MT):([0-9]{1,5})$/.exec(notice.text);
-    if (!match || res.destroyed) { if (!res.destroyed) sendJson(res, 200, {ok:true}); return; }
-    if (match[1] !== body.store) { sendJson(res, 200, {ok:true, reconcile:true}); return; }
-    const record = await enqueueSerial(() => startReader(smsExe, ["read", port, match[1], match[2], body.signature]).done, {priority:-1, waitMs:2000});
-    sendJson(res, 200, record.ok ? {ok:true, index:match[2], record:record.text} : {ok:true, reconcile:true});
-    return;
-  }
-
-  if (url.pathname === "/api/sms-list") {
-    const commands = [
-      "AT+CMGF=1",
-      "AT+CPMS=\"MT\",\"MT\",\"MT\"",
-      "AT+CPMS?",
-      "AT+CMGL=\"ALL\"",
-    ];
-    const result = parseSmsListResult(await enqueueAt(portArg(url), commands, 60000));
-    result.store = /^\+CPMS:\s*"(MT|SM|ME)",/m.exec(extractAtResponse(result, "AT+CPMS?"))?.[1] || null;
-    sendJson(res, result.ok ? 200 : 502, result);
-    return;
-  }
-
-  if (url.pathname === "/api/sms-delete" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_SMS_DELETE", "SMS deletion is disabled on this local server.")) return;
-    const body = await readJsonBody(req);
-    const index = Number(body.index);
-    if (!Number.isInteger(index) || index < 0 || index > 255 || String(body.confirm || "").toUpperCase() !== "DELETE") {
-      sendJson(res, 400, { ok: false, error: "Choose one valid SMS and confirm DELETE." });
-      return;
-    }
-    const portName = portArg(url);
-    const baseline = await enqueueAt(portName, ["AT+CMGF=1", "AT+CMGR=" + index], 30000);
-    if (!baseline.ok || !/\+CMGR:/i.test(baseline.stdout || "")) {
-      sendJson(res, 409, { ok: false, error: "That SMS index is no longer present. Refresh the inbox before retrying.", baseline });
-      return;
-    }
-    const result = await enqueueAt(portName, ["AT+CMGD=" + index], 30000);
-    sendJson(res, atAccepted(result) ? 200 : 502, { ...result, ok: atAccepted(result), deletedIndex: index });
-    return;
-  }
-
-  if (url.pathname === "/api/sms-purge" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_SMS_DELETE", "SMS deletion is disabled on this local server.")) return;
-    const body = await readJsonBody(req);
-    const keep = Number(body.keep);
-    if (!Number.isInteger(keep) || keep < 1 || keep > 50 || String(body.confirm || "").toUpperCase() !== "PURGE") {
-      sendJson(res, 400, { ok: false, error: "Choose how many newest messages to keep (1-50) and confirm PURGE." });
-      return;
-    }
-    const portName = portArg(url);
-    const readIndices = async () => {
-      const listing = await enqueueAt(portName, ["AT+CMGF=1", 'AT+CMGL="ALL"'], 60000);
-      const response = extractAtResponse(listing, 'AT+CMGL="ALL"');
-      // A body line can contain the word OK; only the terminal response counts.
-      const complete = Boolean(listing.ok && /(?:^|\n)OK\s*$/i.test(response));
-      const indices = [...response.matchAll(/^\+CMGL:\s*(\d+)\s*,/gm)]
-        .map((match) => Number(match[1]))
-        .filter((value) => Number.isInteger(value) && value >= 0 && value <= 255);
-      return { complete, indices: [...new Set(indices)].sort((a, b) => a - b) };
-    };
-    const before = await readIndices();
-    if (!before.complete) {
-      // Deleting from an incomplete listing could remove the wrong messages.
-      sendJson(res, 502, { ok: false, error: "The module did not return a complete SMS list. Nothing was deleted." });
-      return;
-    }
-    const remove = before.indices.slice(0, Math.max(0, before.indices.length - keep));
-    if (!remove.length) {
-      sendJson(res, 200, { ok: true, purged: 0, kept: before.indices.length, total: before.indices.length });
-      return;
-    }
-    const purge = await enqueueAt(portName, ["AT+CMGF=1", ...remove.map((value) => "AT+CMGD=" + value)], 30000 + remove.length * 2000);
-    const after = await readIndices();
-    // Report what the module actually holds now instead of counting OK replies.
-    const kept = after.complete ? after.indices.length : null;
-    const purged = kept === null ? null : before.indices.length - kept;
-    const ok = Boolean(purge.ok) && after.complete;
-    sendJson(res, ok ? 200 : 502, { ok, purged, kept, total: before.indices.length, requested: remove.length,
-      ...(ok ? {} : { error: after.complete ? "The module rejected part of the purge." : "The purge ran but the module did not return a readable list afterwards." }) });
-    return;
-  }
-
-  if (url.pathname === "/api/sms-send" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_SMS_SEND", "SMS sending is disabled. Start the dedicated local SMS launcher first.")) return;
-    const body = await readJsonBody(req);
-    const number = smsRecipient(body.number);
-    const message = smsText(body.message);
-    if (!number || !message || String(body.confirm || "").toUpperCase() !== "SEND") {
-      sendJson(res, 400, { ok: false, error: "Use an international number such as +447700900123, enter a message, and confirm SEND." });
-      return;
-    }
-    const result = await sendSms(portArg(url), number, message);
-    sendJson(res, result.ok ? 200 : 502, result);
-    return;
-  }
-
-  if (url.pathname === "/api/ussd" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_USSD", "USSD is disabled.")) return;
-    const body = await readJsonBody(req);
-    const code = ussdCode(body.code);
-    if (!code || String(body.confirm || "").toUpperCase() !== "USSD") {
-      sendJson(res, 400, { ok: false, error: "Enter a USSD code such as *100# and confirm USSD." });
-      return;
-    }
-    const result = await sendUssd(portArg(url), code);
-    sendJson(res, result.ok ? 200 : 502, result);
-    return;
-  }
-
-  if (url.pathname === "/api/usbnet-mode" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_USB_MODE", "USB mode switching is disabled.")) return;
-    const body = await readJsonBody(req);
-    const mode = Number(body.mode);
-    const expected = mode === 0 ? "USBNET0" : mode === 1 ? "USBNET1" : "";
-    if (!expected || String(body.confirm || "").toUpperCase() !== expected) {
-      sendJson(res, 400, { ok: false, error: "Only usbnet modes 0 and 1 are exposed. Confirm the selected mode." });
-      return;
-    }
-    const portName = portArg(url);
-    const baseline = await enqueueAt(portName, ["AT+QCFG=\"usbcfg\"", "AT+QCFG=\"usbnet\""], 30000);
+  const portName = portArg(url);
+  // One serial session: a status poll landing between the write and the reboot would
+  // otherwise observe (or disturb) a configuration that is still being applied.
+  const outcome = await enqueueSerial(async () => {
+    const baseline = await runAtCommands(portName, ["AT+QCFG=\"usbcfg\"", "AT+QCFG=\"usbnet\""], 30000);
     if (!baseline.ok || !isTargetUsbConfig(baseline.stdout)) {
-      sendJson(res, 409, { ok: false, error: "The connected module is not the verified 2C7C:0125 target. No write was made.", baseline });
-      return;
+      return { status: 409, body: { ok: false, error: "The AT port did not report target USB identity 2C7C:0125. Reconnect the converted module and run Find AT first.", baseline } };
     }
-    const write = await enqueueAt(portName, [`AT+QCFG="usbnet",${mode}`], 30000);
+    const write = await runAtCommands(portName, ["AT+QCFG=\"usbnet\",1"], 30000);
     if (!write.ok || !/(^|\r?\n)OK(\r?\n|$)/i.test(write.stdout)) {
-      sendJson(res, 502, { ok: false, error: "The module rejected the requested USB mode. No reboot command was sent.", write });
-      return;
+      return { status: 502, body: { ok: false, error: "The module rejected usbnet=1. No reboot command was sent.", write } };
     }
-    const reboot = await enqueueAt(portName, ["AT+CFUN=1,1"], 15000);
-    sendJson(res, 200, { ok: true, baseline, write, reboot, message: `usbnet=${mode} was accepted. The module is restarting and will reconnect shortly.` });
+    await runAtCommands(portName, ["AT+CFUN=1,1"], 15000);
+    return { status: 200, body: { ok: true, baseline, write, message: "usbnet=1 was accepted and a modem restart was requested. Reconnect after the module finishes restarting." } };
+  });
+  sendJson(res, outcome.status, outcome.body);
+  return;
+}
+
+async function apiRoutePorts(req, res, url) {
+  const result = await runPowerShell(["-Command", "[System.IO.Ports.SerialPort]::GetPortNames() | Sort-Object"]);
+  sendJson(res, 200, result);
+  return;
+}
+
+async function apiRouteDeviceCheck(req, res, url) {
+  const result = await runPowerShell(["-File", script("read-only-device-check.ps1")], 45000);
+  sendJson(res, 200, result);
+  return;
+}
+
+async function apiRouteFindAt(req, res, url) {
+  const result = await enqueueSerial(() => runPowerShell(["-File", script("find-at-port.ps1")], 30000));
+  const found = String(result.stdout || "").match(/AT_PORT=(COM\d+)/i);
+  const snapshot = [...String(result.stdout || "").matchAll(/^PORT_SNAPSHOT=((?:COM\d+(?:,COM\d+)*)?)\r?$/gim)].pop();
+  detectedAtPort = found ? found[1].toUpperCase() : "";
+  invalidateEuiccInventory();
+  sendJson(res, 200, { ...result, port: detectedAtPort || null,
+    ports: snapshot ? snapshot[1].split(",").filter(Boolean) : undefined,
+    usbDetected: /^MODEM_USB_PRESENT=1\s*$/m.test(result.stdout || "") });
+  return;
+}
+
+async function apiRouteBaseline(req, res, url) {
+  const result = await enqueueSerial(() => runPowerShell(["-File", script("at-baseline.ps1"), "-PortName", portArg(url)], 60000));
+  sendJson(res, 200, result);
+  return;
+}
+
+async function apiRouteModuleStatus(req, res, url) {
+  const startup = url.searchParams.get("startup") === "1";
+  const brief = url.searchParams.get("brief") === "1";
+  // Keep the initial summary and final SIM fingerprint in one serial session.
+  const commands = startup ? [
+    "ATI", "AT+COPS?", "AT+CEREG?", "AT+CSQ", "AT+QTEMP", "AT+QNWINFO",
+    "AT+CGPADDR=1", "AT+QCFG=\"usbnet\"", "AT+CPIN?", "AT+QCCID",
+  ] : brief ? ["AT+CPIN?", "AT+COPS?", "AT+CEREG?", "AT+CSQ", "AT+QTEMP", "AT+QNWINFO", "AT+CGPADDR=1"] : [
+    "ATI",
+    "AT+CPIN?",
+    "AT+CIMI",
+    "AT+COPS?",
+    "AT+CEREG?",
+    "AT+CGREG?",
+    "AT+CSQ",
+    "AT+QTEMP",
+    "AT+QNWINFO",
+    "AT+QENG=\"servingcell\"",
+    "AT+CGDCONT?",
+    "AT+CGACT?",
+    "AT+CGPADDR=1",
+    "AT+QCFG=\"usbnet\"",
+    "AT+QNETDEVSTATUS?",
+  ];
+  const result = await enqueueAt(portArg(url), commands, brief && !startup ? 30000 : 60000);
+  sendJson(res, 200, { ...result, temperature: parseModuleTemperature(result.stdout), ...(startup ? {card: parseCardPresence(result)} : {}) });
+  return;
+}
+
+async function apiRouteModuleTemperature(req, res, url) {
+  const result = await enqueueAt(portArg(url), ["AT+QTEMP"], 15000);
+  sendJson(res, 200, { ...result, temperature: parseModuleTemperature(result.stdout) });
+  return;
+}
+
+async function apiRouteCardStatus(req, res, url) {
+  const result = await enqueueAt(portArg(url), ["AT+CPIN?", "AT+QCCID"], 15000);
+  sendJson(res, 200, parseCardPresence(result));
+  return;
+}
+
+async function apiRouteCallStatus(req, res, url) {
+  const portName = portArg(url);
+  const brief = url.searchParams?.get("brief") === "1";
+  const result = await enqueueAt(portName, brief ? ["AT+CLCC", "AT+CPAS"] : ["AT+CLCC", "AT+CPAS", "AT+CLIP?"], 30000);
+  const snapshot = parseCallStatusResult(result);
+  const clipMatch = String(result.stdout || "").match(/\+CLIP:\s*(\d+)/i);
+  if (voiceRuntime.routeActive && snapshot.ok && !hasVoiceSession(snapshot) && snapshot.activity === 0) {
+    enqueueVoice(async () => {
+      if (!voiceRuntime.routeActive) return;
+      // A new call may have arrived while another voice operation held the queue.
+      const latest = parseCallStatusResult(await enqueueAt(portName, ["AT+CLCC", "AT+CPAS"], 20000));
+      if (latest.ok && !hasVoiceSession(latest) && latest.activity === 0) await voiceRuntime.stopRoute();
+    }).catch((error) => console.error("VOICE_ROUTE_STOP", error.message));
+  }
+  sendJson(res, 200, {
+    ...snapshot,
+    callerIdEnabled: clipMatch ? Number(clipMatch[1]) === 1 : null,
+    voiceRouteActive: voiceRuntime.routeActive,
+  });
+  return;
+}
+
+async function apiRouteCallEndReason(req, res, url) {
+  const result = await enqueueAt(portArg(url), ["AT+CEER", 'AT+QCFG="ims"', "AT+CEREG?", "AT+CREG?", "AT+CGDCONT?", "AT+CGACT?"], 45000);
+  sendJson(res, 200, { ...redactModemIdentifiers(result), voiceNetwork: parseVoiceNetwork(result.stdout) });
+  return;
+}
+
+async function apiRouteCallCapabilities(req, res, url) {
+  const result = await enqueueAt(portArg(url), ["ATI", "AT+GMR", "AT+CGSN", "AT+CLIP?", "AT+QPCMV=?", "AT+QCFG=\"usbcfg\"", "AT+QCFG=\"usbnet\"", "AT+QCFG=\"ims\"", "AT+CEREG?", "AT+CREG?", "AT+CGDCONT?", "AT+CGACT?"], 60000);
+  const pnp = await voicePnpStatus();
+  const runtime = await enqueueVoice(() => voiceRuntime.status());
+  const qpcmvAdvertised = /\+QPCMV:\s*\(/i.test(result.stdout || "");
+  const qpcmvKnownBlocked = /QDC507GLEFM21/i.test(result.stdout || "");
+  let imsBackupAvailable = false;
+  try { imsBackupAvailable = Boolean(latestVoiceImsBackup(parseVoiceIdentity(result.stdout))); } catch {}
+  sendJson(res, 200, {
+    ...redactModemIdentifiers(result),
+    callerIdSupported: /\+CLIP:/i.test(result.stdout || ""),
+    callerIdEnabled: /\+CLIP:\s*[01]\b/i.test(result.stdout || "") ? /\+CLIP:\s*1\b/i.test(result.stdout || "") : null,
+    qpcmvAdvertised,
+    qpcmvKnownBlocked,
+    standardUsbAudio: pnp.standardUsbAudio,
+    voiceUsb: pnp,
+    runtime,
+    voiceSetupSupported: /QDC507GLEFM21/i.test(result.stdout || ""),
+    voiceNetwork: parseVoiceNetwork(result.stdout),
+    imsBackupAvailable,
+  });
+  return;
+}
+
+async function apiRouteVoiceRuntimeStatus(req, res, url) {
+  const [runtime, pnp] = await Promise.all([enqueueVoice(() => voiceRuntime.status()), voicePnpStatus()]);
+  sendJson(res, 200, { ok: true, runtime, voiceUsb: pnp });
+  return;
+}
+
+async function apiRouteVoiceDownloadStatus(req, res, url) {
+  sendJson(res, 200, { ok: true, ...voiceRuntime.downloadProgress });
+  return;
+}
+
+async function apiRouteVoiceRuntimeDownload(req, res, url) {
+  if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice runtime setup is disabled on this local server.")) return;
+  const body = await readJsonBody(req);
+  if (String(body.confirm || "").toUpperCase() !== "DOWNLOADVOICE") {
+    sendJson(res, 400, { ok: false, error: "Confirm DOWNLOADVOICE before downloading the pinned voice runtime." });
     return;
   }
-  if (url.pathname === "/api/windows-network") {
-    // Get-NetIPConfiguration costs about 300 ms even warm; the three targeted queries below
-    // answer in 15-40 ms each and carry the same fields this page prints.
-    const ps = `
+  try {
+    const result = await enqueueVoice(() => voiceRuntime.download());
+    sendJson(res, 200, result);
+  } catch (error) {
+    const code = /^VOICE_DOWNLOAD_(?:NETWORK|HTTP|INTEGRITY|STORAGE)$/.test(error.code) ? error.code : "VOICE_DOWNLOAD_STORAGE";
+    sendJson(res, 502, { ok: false, code, error: code === "VOICE_DOWNLOAD_INTEGRITY"
+      ? "Voice file verification failed. No module setting was changed."
+      : code === "VOICE_DOWNLOAD_STORAGE" ? "Voice files could not be saved. Check free space and app permissions."
+        : "Could not download voice files from GitHub. Check connectivity and retry; verified files are reused." });
+  }
+  return;
+}
+
+async function apiRouteCallImsEnable(req, res, url) {
+  if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice setup is disabled on this local server.")) return;
+  const body = await readJsonBody(req);
+  if (String(body.confirm || "").toUpperCase() !== "ENABLEIMS") {
+    sendJson(res, 400, { ok: false, error: "Confirm ENABLEIMS before changing persistent IMS configuration and restarting the module." });
+    return;
+  }
+  const result = await enqueueSerial(async () => {
+    const portName = portArg(url);
+    const baseline = await runAtCommands(portName, ["ATI", "AT+CGSN", "AT+CLCC", 'AT+QCFG="ims"'], 30000);
+    if (parseClcc(baseline.stdout).some(call => call.isVoice && call.state !== "disconnected")) return { ok: false, error: "End the voice call before changing IMS." };
+    let identity;
+    try { identity = parseVoiceIdentity(baseline.stdout); }
+    catch { return { ok: false, code: "VOICE_SETUP_UNSUPPORTED", error: "IMS setup only supports verified QDC507GLEFM21 firmware." }; }
+    const network = parseVoiceNetwork(baseline.stdout);
+    if (!atAccepted(baseline) || network.imsMode === null) return { ok: false, error: "The module did not return a valid IMS baseline." };
+    if (network.imsMode === 1) return { ok: true, alreadyEnabled: true, voiceNetwork: network };
+    const directory = path.join(dataRoot, ".local", "voice-ims-backups");
+    fs.mkdirSync(directory, { recursive: true });
+    const filename = "ims-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
+    fs.writeFileSync(path.join(directory, filename), JSON.stringify({ schemaVersion: 1, module: identity, imsMode: network.imsMode, restoreCommand: 'AT+QCFG="ims",' + network.imsMode }, null, 2), { flag: "wx" });
+    const write = await runAtCommands(portName, ['AT+QCFG="ims",1'], 15000);
+    if (!atAccepted(write)) return { ok: false, error: "The module rejected IMS enable. No reboot was requested.", backup: filename };
+    const readback = await runAtCommands(portName, ['AT+QCFG="ims"'], 15000);
+    if (!atAccepted(readback) || parseVoiceNetwork(readback.stdout).imsMode !== 1) return { ok: false, error: "IMS readback did not match. No reboot was requested.", backup: filename };
+    const reboot = await runAtCommands(portName, ["AT+CFUN=1,1"], 15000);
+    return { ok: true, backup: filename, rebootRequested: true, rebootAccepted: atAccepted(reboot), voiceNetwork: parseVoiceNetwork(readback.stdout) };
+  });
+  sendJson(res, result.ok ? 200 : 502, result);
+  return;
+}
+
+async function apiRouteCallImsRestore(req, res, url) {
+  if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice setup is disabled on this local server.")) return;
+  const body = await readJsonBody(req);
+  if (String(body.confirm || "").toUpperCase() !== "RESTOREIMS") {
+    sendJson(res, 400, { ok: false, error: "Confirm RESTOREIMS before restoring the matching module IMS backup and restarting." });
+    return;
+  }
+  const result = await enqueueSerial(async () => {
+    const portName = portArg(url);
+    const baseline = await runAtCommands(portName, ["ATI", "AT+CGSN", "AT+CLCC", 'AT+QCFG="ims"'], 30000);
+    if (parseClcc(baseline.stdout).some(call => call.isVoice && call.state !== "disconnected")) return { ok: false, error: "End the voice call before restoring IMS." };
+    let identity;
+    try { identity = parseVoiceIdentity(baseline.stdout); }
+    catch { return { ok: false, code: "VOICE_SETUP_UNSUPPORTED", error: "IMS restore only supports verified QDC507GLEFM21 firmware." }; }
+    const matched = latestVoiceImsBackup(identity);
+    if (!matched) return { ok: false, error: "No local IMS backup matches this module." };
+    if (parseVoiceNetwork(baseline.stdout).imsMode === matched.backup.imsMode) return { ok: true, alreadyRestored: true };
+    const write = await runAtCommands(portName, ['AT+QCFG="ims",' + matched.backup.imsMode], 15000);
+    const readback = await runAtCommands(portName, ['AT+QCFG="ims"'], 15000);
+    if (!atAccepted(write) || !atAccepted(readback) || parseVoiceNetwork(readback.stdout).imsMode !== matched.backup.imsMode) return { ok: false, error: "IMS restore was not verified. No reboot was requested." };
+    const reboot = await runAtCommands(portName, ["AT+CFUN=1,1"], 15000);
+    return { ok: true, backup: matched.filename, rebootRequested: true, rebootAccepted: atAccepted(reboot) };
+  });
+  sendJson(res, result.ok ? 200 : 502, result);
+  return;
+}
+
+async function apiRouteVoiceUsbEnable(req, res, url) {
+  if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice USB setup is disabled on this local server.")) return;
+  const body = await readJsonBody(req);
+  if (String(body.confirm || "").toUpperCase() !== "VOICEUSB") {
+    sendJson(res, 400, { ok: false, error: "Confirm VOICEUSB before persistent QADBKEY authorization and USB composition changes." });
+    return;
+  }
+  const local = await voiceRuntime.localStatus();
+  if (!local.downloaded) {
+    sendJson(res, 409, { ok: false, error: "Download and verify the pinned voice runtime before changing the module.", runtime: local });
+    return;
+  }
+  const portName = portArg(url);
+  // Identity, QADBKEY, the protected write, the readback and the reboot form one
+  // transaction: an interleaved status poll could read a half-applied composition.
+  const outcome = await enqueueSerial(async () => {
+    const baseline = await runAtCommands(portName, ["ATI", "AT+GMR", "AT+CGMM", "AT+CGSN", "AT+QCFG=\"usbcfg\""], 45000);
+    if (!baseline.ok) {
+      return { status: 502, body: { ok: false, error: "Could not read the module identity and USB baseline.", baseline: redactModemIdentifiers(baseline) } };
+    }
+    let identity;
+    let current;
+    let target;
+    try {
+      identity = parseVoiceIdentity(baseline.stdout);
+      current = parseUsbComposition(baseline.stdout);
+      target = voiceUsbTarget(current);
+    } catch (error) {
+      return { status: 409, body: { ok: false, error: error.message } };
+    }
+    if (sameUsbComposition(current, target)) {
+      return { status: 200, body: { ok: true, alreadyEnabled: true, message: "ADB and UAC flags are already enabled. Bind WinUSB only to the ADB MI_06 interface if Windows still cannot open ADB.", imeiSuffix: identity.imei.slice(-4) } };
+    }
+
+    const saved = saveVoiceUsbBackup("before-voice-usb-enable", identity, current);
+    let authorization = { required: current.flags[5] === 0, accepted: current.flags[5] === 1 };
+    if (current.flags[5] === 0) {
+      const challengeResult = await runAtCommands(portName, ["AT+QADBKEY?"], 20000);
+      let challenge;
+      try { challenge = parseQadbChallenge(challengeResult.stdout); }
+      catch (error) {
+        return { status: 502, body: { ok: false, error: error.message, backup: voiceBackupSummary(saved), note: "No USBCFG write or reboot was attempted." } };
+      }
+      const password = legacyQadbPassword(challenge);
+      const unlockedRaw = await runAtCommands(portName, ["AT+QADBKEY=\"" + password + "\""], 20000);
+      const unlocked = redactAtResult(unlockedRaw, [challenge, password]);
+      if (!atAccepted(unlockedRaw)) {
+        return { status: 502, body: { ok: false, error: "The module rejected QADBKEY authorization.", authorization: unlocked, backup: voiceBackupSummary(saved), note: "No USBCFG write or reboot was attempted." } };
+      }
+      authorization = { required: true, accepted: true };
+    }
+
+    const write = await runAtCommands(portName, [usbCompositionCommand(target)], 30000);
+    if (!atAccepted(write)) {
+      return { status: 502, body: { ok: false, error: "The module rejected the protected ADB/UAC USB composition.", write, authorization, backup: voiceBackupSummary(saved), note: "QADBKEY authorization may remain persistent even though USB flags were not changed." } };
+    }
+    const readback = await runAtCommands(portName, ["AT+QCFG=\"usbcfg\""], 20000);
+    let observed;
+    try { observed = parseUsbComposition(readback.stdout); } catch {}
+    if (!atAccepted(readback) || !sameUsbComposition(observed, target)) {
+      return { status: 502, body: { ok: false, error: "USBCFG readback did not exactly match the protected target, so no reboot was sent.", write, readback, authorization, backup: voiceBackupSummary(saved) } };
+    }
+    const reboot = await runAtCommands(portName, ["AT+CFUN=1,1"], 15000);
+    invalidateVoicePnp();
+    return { status: 200, body: { ok: true, authorization, backup: voiceBackupSummary(saved), rebootRequested: true, rebootAccepted: atAccepted(reboot), message: "ADB and UAC were enabled with the existing VID/PID and all unrelated flags preserved. Reconnect the module after it restarts." } };
+  });
+  sendJson(res, outcome.status, outcome.body);
+  return;
+}
+
+async function apiRouteVoiceUsbRestore(req, res, url) {
+  if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice USB restore is disabled on this local server.")) return;
+  const body = await readJsonBody(req);
+  if (String(body.confirm || "").toUpperCase() !== "RESTOREVOICE") {
+    sendJson(res, 400, { ok: false, error: "Confirm RESTOREVOICE before restoring the latest matching USB backup." });
+    return;
+  }
+  const portName = portArg(url);
+  // Baseline, the restore write, its readback and the reboot stay in one session.
+  const outcome = await enqueueSerial(async () => {
+    const baseline = await runAtCommands(portName, ["ATI", "AT+GMR", "AT+CGMM", "AT+CGSN", "AT+CLCC", "AT+QCFG=\"usbcfg\""], 45000);
+    if (parseClcc(baseline.stdout).some((call) => call.isVoice && call.state !== "disconnected")) {
+      return { status: 409, body: { ok: false, error: "End the current voice call before restoring USB settings." } };
+    }
+    let identity;
+    let current;
+    try {
+      identity = parseVoiceIdentity(baseline.stdout);
+      current = parseUsbComposition(baseline.stdout);
+    } catch (error) {
+      return { status: 409, body: { ok: false, error: error.message } };
+    }
+    const matched = latestVoiceUsbBackup(identity, current);
+    if (!matched) {
+      return { status: 404, body: { ok: false, error: "No local USB backup matches this module IMEI and VID/PID." } };
+    }
+    const target = { vendorId: Number(matched.backup.usb.vendorId), productId: Number(matched.backup.usb.productId), flags: matched.backup.usb.flags.map(Number) };
+    if (sameUsbComposition(current, target)) {
+      return { status: 200, body: { ok: true, alreadyRestored: true, backup: voiceBackupSummary(matched) } };
+    }
+    const protective = saveVoiceUsbBackup("before-voice-usb-restore", identity, current);
+    const write = await runAtCommands(portName, [usbCompositionCommand(target)], 30000);
+    if (!atAccepted(write)) {
+      return { status: 502, body: { ok: false, error: "The module rejected the saved USB composition.", write, backup: voiceBackupSummary(matched), protectiveBackup: voiceBackupSummary(protective) } };
+    }
+    const readback = await runAtCommands(portName, ["AT+QCFG=\"usbcfg\""], 20000);
+    let observed;
+    try { observed = parseUsbComposition(readback.stdout); } catch {}
+    if (!atAccepted(readback) || !sameUsbComposition(observed, target)) {
+      return { status: 502, body: { ok: false, error: "Restore readback did not exactly match the backup, so no reboot was sent.", readback, protectiveBackup: voiceBackupSummary(protective) } };
+    }
+    const reboot = await runAtCommands(portName, ["AT+CFUN=1,1"], 15000);
+    invalidateVoicePnp();
+    return { status: 200, body: { ok: true, backup: voiceBackupSummary(matched), protectiveBackup: voiceBackupSummary(protective), rebootRequested: true, rebootAccepted: atAccepted(reboot), message: "The saved USB composition was restored. QADBKEY authorization is persistent and may remain authorized." } };
+  });
+  sendJson(res, outcome.status, outcome.body);
+  return;
+}
+
+async function apiRouteVoiceRuntimePrepare(req, res, url) {
+  if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice runtime preparation is disabled on this local server.")) return;
+  const body = await readJsonBody(req);
+  if (String(body.confirm || "").toUpperCase() !== "PREPAREVOICE") {
+    sendJson(res, 400, { ok: false, error: "Confirm PREPAREVOICE before loading the temporary QDC507 voice runtime." });
+    return;
+  }
+  const pnp = await voicePnpStatus();
+  if (!pnp.adbWinUsb) {
+    sendJson(res, 409, { ok: false, error: "Windows has not bound WinUSB to the QDC507 ADB MI_06 child interface. Do not replace the composite parent or any modem/network/audio interface.", voiceUsb: pnp });
+    return;
+  }
+  const result = await enqueueVoice(() => voiceRuntime.prepare());
+  sendJson(res, 200, result);
+  return;
+}
+
+async function apiRouteVoiceRouteStart(req, res, url) {
+  if (featureLocked(res, "ALLOW_VOICE_RUNTIME", "Voice audio routing is disabled on this local server.")) return;
+  const body = await readJsonBody(req);
+  if (String(body.confirm || "").toUpperCase() !== "AUDIO") {
+    sendJson(res, 400, { ok: false, error: "Confirm AUDIO before opening the live call audio route." });
+    return;
+  }
+  const portName = portArg(url);
+  const baseline = parseCallStatusResult(await enqueueAt(portName, ["AT+GMR", "AT+CLCC"], 20000));
+  if (!baseline.ok) {
+    sendJson(res, 502, { ok: false, code: baseline.code, error: "Call status could not be verified. The voice route was not changed." });
+    return;
+  }
+  const active = baseline.voiceCalls.some((call) => ["active", "held"].includes(call.state));
+  if (!active) {
+    sendJson(res, 409, { ok: false, error: "Connect or answer a voice call before starting audio." });
+    return;
+  }
+  const firmware = extractAtResponse(baseline, "AT+GMR");
+  if (!atAccepted({ ok: baseline.ok, stdout: firmware }) || !/^\s*QDC507GLEFM21\s*$/m.test(firmware)) {
+    sendJson(res, 409, { ok: false, error: "The live module firmware is not the verified QDC507GLEFM21. The voice route was not changed." });
+    return;
+  }
+  // ADB and audio capture verify the real interfaces without a slow full Windows inventory.
+  const result = await enqueueVoice(() => voiceRuntime.startRoute());
+  sendJson(res, 200, result);
+  return;
+}
+
+async function apiRouteVoiceRouteStop(req, res, url) {
+  if (!voiceRuntime.routeActive) {
+    sendJson(res, 200, { ok: true, active: false, alreadyStopped: true });
+    return;
+  }
+  const result = await enqueueVoice(() => voiceRuntime.stopRoute());
+  sendJson(res, 200, result);
+  return;
+}
+
+async function apiRouteCallAction(req, res, url) {
+  if (featureLocked(res, "ALLOW_CALL_ACTIONS", "Call controls are disabled on this local server.")) return;
+  const callAction = buildCallAction(await readJsonBody(req));
+  if (!callAction) {
+    sendJson(res, 400, { ok: false, error: "Invalid call action, number, DTMF digits, or confirmation." });
+    return;
+  }
+  const outcome = await enqueueSerial(async () => {
+    const result = await runAtCommands(portArg(url), callAction.commands, 30000);
+    const accepted = atAccepted(result);
+    if (accepted || callAction.action !== "dial") return { result, accepted };
+    const diagnostic = await runAtCommands(portArg(url), ["AT+CEER", 'AT+QCFG="ims"', "AT+CEREG?", "AT+CREG?", "AT+CGDCONT?", "AT+CGACT?"], 30000);
+    return { result, accepted, voiceNetwork: parseVoiceNetwork(diagnostic.stdout) };
+  }, {priority: 10, waitMs: 30000});
+  const { result, accepted, voiceNetwork } = outcome;
+  if (accepted && ["hangup", "reject"].includes(callAction.action) && voiceRuntime.routeActive) {
+    enqueueVoice(() => voiceRuntime.stopRoute()).catch((error) => console.error("VOICE_ROUTE_STOP", error.message));
+  }
+  sendJson(res, accepted ? 200 : 502, { ...result, ok: accepted, action: callAction.action, postDial: callAction.postDial || "", ...(voiceNetwork ? { voiceNetwork } : {}) });
+  return;
+}
+
+async function apiRouteDefaultRoute(req, res, url) {
+  const value = await defaultIpv4Route();
+  sendJson(res, value.ok ? 200 : 503, value);
+  return;
+}
+
+async function apiRouteSmsWatch(req, res, url) {
+  const port = portArg(url), body = await readJsonBody(req);
+  if (port !== detectedAtPort || !/^[a-f0-9]{64}$/.test(body.signature || "") ||
+      !["SM", "ME", "MT"].includes(body.store) || !fs.existsSync(smsExe)) {
+    sendJson(res, 200, {ok:true, unavailable:true}); return;
+  }
+  const notice = await smsGate.watch(port);
+  const match = /^(SM|ME|MT):([0-9]{1,5})$/.exec(notice.text);
+  if (!match || res.destroyed) { if (!res.destroyed) sendJson(res, 200, {ok:true}); return; }
+  if (match[1] !== body.store) { sendJson(res, 200, {ok:true, reconcile:true}); return; }
+  const record = await enqueueSerial(() => startReader(smsExe, ["read", port, match[1], match[2], body.signature]).done, {priority:-1, waitMs:2000});
+  sendJson(res, 200, record.ok ? {ok:true, index:match[2], record:record.text} : {ok:true, reconcile:true});
+  return;
+}
+
+async function apiRouteSmsList(req, res, url) {
+  const commands = [
+    "AT+CMGF=1",
+    "AT+CPMS=\"MT\",\"MT\",\"MT\"",
+    "AT+CPMS?",
+    "AT+CMGL=\"ALL\"",
+  ];
+  const result = parseSmsListResult(await enqueueAt(portArg(url), commands, 60000));
+  result.store = /^\+CPMS:\s*"(MT|SM|ME)",/m.exec(extractAtResponse(result, "AT+CPMS?"))?.[1] || null;
+  sendJson(res, result.ok ? 200 : 502, result);
+  return;
+}
+
+async function apiRouteSmsDelete(req, res, url) {
+  if (featureLocked(res, "ALLOW_SMS_DELETE", "SMS deletion is disabled on this local server.")) return;
+  const body = await readJsonBody(req);
+  const index = Number(body.index);
+  if (!Number.isInteger(index) || index < 0 || index > 255 || String(body.confirm || "").toUpperCase() !== "DELETE") {
+    sendJson(res, 400, { ok: false, error: "Choose one valid SMS and confirm DELETE." });
+    return;
+  }
+  const portName = portArg(url);
+  const baseline = await enqueueAt(portName, ["AT+CMGF=1", "AT+CMGR=" + index], 30000);
+  if (!baseline.ok || !/\+CMGR:/i.test(baseline.stdout || "")) {
+    sendJson(res, 409, { ok: false, error: "That SMS index is no longer present. Refresh the inbox before retrying.", baseline });
+    return;
+  }
+  const result = await enqueueAt(portName, ["AT+CMGD=" + index], 30000);
+  sendJson(res, atAccepted(result) ? 200 : 502, { ...result, ok: atAccepted(result), deletedIndex: index });
+  return;
+}
+
+async function apiRouteSmsPurge(req, res, url) {
+  if (featureLocked(res, "ALLOW_SMS_DELETE", "SMS deletion is disabled on this local server.")) return;
+  const body = await readJsonBody(req);
+  const keep = Number(body.keep);
+  if (!Number.isInteger(keep) || keep < 1 || keep > 50 || String(body.confirm || "").toUpperCase() !== "PURGE") {
+    sendJson(res, 400, { ok: false, error: "Choose how many newest messages to keep (1-50) and confirm PURGE." });
+    return;
+  }
+  const portName = portArg(url);
+  const readIndices = async () => {
+    const listing = await enqueueAt(portName, ["AT+CMGF=1", 'AT+CMGL="ALL"'], 60000);
+    const response = extractAtResponse(listing, 'AT+CMGL="ALL"');
+    // A body line can contain the word OK; only the terminal response counts.
+    const complete = Boolean(listing.ok && /(?:^|\n)OK\s*$/i.test(response));
+    const indices = [...response.matchAll(/^\+CMGL:\s*(\d+)\s*,/gm)]
+      .map((match) => Number(match[1]))
+      .filter((value) => Number.isInteger(value) && value >= 0 && value <= 255);
+    return { complete, indices: [...new Set(indices)].sort((a, b) => a - b) };
+  };
+  const before = await readIndices();
+  if (!before.complete) {
+    // Deleting from an incomplete listing could remove the wrong messages.
+    sendJson(res, 502, { ok: false, error: "The module did not return a complete SMS list. Nothing was deleted." });
+    return;
+  }
+  const remove = before.indices.slice(0, Math.max(0, before.indices.length - keep));
+  if (!remove.length) {
+    sendJson(res, 200, { ok: true, purged: 0, kept: before.indices.length, total: before.indices.length });
+    return;
+  }
+  const purge = await enqueueAt(portName, ["AT+CMGF=1", ...remove.map((value) => "AT+CMGD=" + value)], 30000 + remove.length * 2000);
+  const after = await readIndices();
+  // Report what the module actually holds now instead of counting OK replies.
+  const kept = after.complete ? after.indices.length : null;
+  const purged = kept === null ? null : before.indices.length - kept;
+  const ok = Boolean(purge.ok) && after.complete;
+  sendJson(res, ok ? 200 : 502, { ok, purged, kept, total: before.indices.length, requested: remove.length,
+    ...(ok ? {} : { error: after.complete ? "The module rejected part of the purge." : "The purge ran but the module did not return a readable list afterwards." }) });
+  return;
+}
+
+async function apiRouteSmsSend(req, res, url) {
+  if (featureLocked(res, "ALLOW_SMS_SEND", "SMS sending is disabled. Start the dedicated local SMS launcher first.")) return;
+  const body = await readJsonBody(req);
+  const number = smsRecipient(body.number);
+  const message = smsText(body.message);
+  if (!number || !message || String(body.confirm || "").toUpperCase() !== "SEND") {
+    sendJson(res, 400, { ok: false, error: "Use an international number such as +447700900123, enter a message, and confirm SEND." });
+    return;
+  }
+  const result = await sendSms(portArg(url), number, message);
+  sendJson(res, result.ok ? 200 : 502, result);
+  return;
+}
+
+async function apiRouteUssd(req, res, url) {
+  if (featureLocked(res, "ALLOW_USSD", "USSD is disabled.")) return;
+  const body = await readJsonBody(req);
+  const code = ussdCode(body.code);
+  if (!code || String(body.confirm || "").toUpperCase() !== "USSD") {
+    sendJson(res, 400, { ok: false, error: "Enter a USSD code such as *100# and confirm USSD." });
+    return;
+  }
+  const result = await sendUssd(portArg(url), code);
+  sendJson(res, result.ok ? 200 : 502, result);
+  return;
+}
+
+async function apiRouteUsbnetMode(req, res, url) {
+  if (featureLocked(res, "ALLOW_USB_MODE", "USB mode switching is disabled.")) return;
+  const body = await readJsonBody(req);
+  const mode = Number(body.mode);
+  const expected = mode === 0 ? "USBNET0" : mode === 1 ? "USBNET1" : "";
+  if (!expected || String(body.confirm || "").toUpperCase() !== expected) {
+    sendJson(res, 400, { ok: false, error: "Only usbnet modes 0 and 1 are exposed. Confirm the selected mode." });
+    return;
+  }
+  const portName = portArg(url);
+  const baseline = await enqueueAt(portName, ["AT+QCFG=\"usbcfg\"", "AT+QCFG=\"usbnet\""], 30000);
+  if (!baseline.ok || !isTargetUsbConfig(baseline.stdout)) {
+    sendJson(res, 409, { ok: false, error: "The connected module is not the verified 2C7C:0125 target. No write was made.", baseline });
+    return;
+  }
+  const write = await enqueueAt(portName, [`AT+QCFG="usbnet",${mode}`], 30000);
+  if (!write.ok || !/(^|\r?\n)OK(\r?\n|$)/i.test(write.stdout)) {
+    sendJson(res, 502, { ok: false, error: "The module rejected the requested USB mode. No reboot command was sent.", write });
+    return;
+  }
+  const reboot = await enqueueAt(portName, ["AT+CFUN=1,1"], 15000);
+  sendJson(res, 200, { ok: true, baseline, write, reboot, message: `usbnet=${mode} was accepted. The module is restarting and will reconnect shortly.` });
+  return;
+}
+
+async function apiRouteWindowsNetwork(req, res, url) {
+  // Get-NetIPConfiguration costs about 300 ms even warm; the three targeted queries below
+  // answer in 15-40 ms each and carry the same fields this page prints.
+  const ps = `
 $pattern = 'Quectel|手机网络|Mobile Broadband|WWAN|Cellular'
 $adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {
   $_.InterfaceDescription -match $pattern -or $_.Name -match $pattern
@@ -2059,13 +2027,13 @@ foreach ($adapter in $adapters) {
   } | Format-List
 }
 `;
-    const result = await runPowerShell(["-Command", ps]);
-    sendJson(res, 200, result);
-    return;
-  }
+  const result = await runPowerShell(["-Command", ps]);
+  sendJson(res, 200, result);
+  return;
+}
 
-  if (url.pathname === "/api/network-traffic") {
-    const ps = `
+async function apiRouteNetworkTraffic(req, res, url) {
+  const ps = `
 # pnputil needs ~11 s on this machine and Win32_PnPSignedDriver ~2.4 s, both paid on every
 # full read. Detect the interface through .NET (about 55 ms) and only look up the driver
 # when the adapter is actually present.
@@ -2164,265 +2132,368 @@ if ($targetPresent -and $items.Count -eq 0) {
 }
 $items | ConvertTo-Json -Depth 4 -Compress
 `;
-    if (!networkSampler) networkSampler = createNetworkSampler({
-      readFull: () => runPowerShell(["-Command", ps]),
-      readFast: () => runPowerShell(["-File", script("network-counters.ps1")], 15000),
+  if (!networkSampler) networkSampler = createNetworkSampler({
+    readFull: () => runPowerShell(["-Command", ps]),
+    readFast: () => runPowerShell(["-File", script("network-counters.ps1")], 15000),
+  });
+  const result = normalizeNetworkTrafficResult(await networkSampler.sample({refreshDetails: url.searchParams.get("details") === "1"}));
+  sendJson(res, 200, result);
+  return;
+}
+
+async function apiRouteEcmDriverInstall(req, res, url) {
+  if (featureLocked(res, "ALLOW_DRIVER_INSTALL", "ECM driver installation is available only in the Windows desktop app.")) return;
+  const body = await readJsonBody(req);
+  if (String(body.confirm || "").toUpperCase() !== "ECMDRIVER") {
+    sendJson(res, 400, { ok: false, error: "Confirm ECMDRIVER before installing a Windows driver." });
+    return;
+  }
+  if (driverInstallRunning) {
+    sendJson(res, 409, { ok: false, error: "An ECM driver operation is already running." });
+    return;
+  }
+
+  driverInstallRunning = true;
+  try {
+    const result = await runPowerShell(["-File", script("install-quectel-ecm-driver.ps1")], 600000);
+    let detail = null;
+    try { detail = JSON.parse(String(result.stdout || "").trim()); } catch {}
+    const response = detail ? { ...result, detail } : result;
+    sendJson(res, result.ok && detail?.ok ? 200 : 502, response);
+  } finally {
+    driverInstallRunning = false;
+    networkSampler?.invalidate();
+    invalidateVoicePnp();
+  }
+  return;
+}
+
+async function apiRouteAt(req, res, url) {
+  const body = await readJsonBody(req);
+  const command = body.command;
+  if (!isSafeAt(command)) {
+    sendJson(res, 400, {
+      ok: false,
+      code: null,
+      stdout: "",
+      stderr: "Blocked by safe AT guard. Set ALLOW_DANGEROUS_AT=1 on the server to allow risky write commands.",
     });
-    const result = normalizeNetworkTrafficResult(await networkSampler.sample({refreshDetails: url.searchParams.get("details") === "1"}));
-    sendJson(res, 200, result);
+    return;
+  }
+  const result = await enqueueAt(portArg(url), [command.trim()], 30000);
+  const accepted = atAccepted(result);
+  sendJson(res, accepted ? 200 : 502, { ...result, ok: accepted, ...(accepted ? {} : { error: "The modem did not return a successful final OK response." }) });
+  return;
+}
+
+async function apiRouteEuiccInventory(req, res, url) {
+  const lpac = findLpac();
+  if (!lpac) {
+    sendJson(res, 200, { ok: false, eids: [], count: 0, error: "lpac.exe not found" });
+    return;
+  }
+  const result = await discoverEuiccInventory(lpac, portArg(url), { force: url.searchParams.get("refresh") === "1" });
+  sendJson(res, 200, result);
+  return;
+}
+
+async function apiRouteEuiccLabel(req, res, url) {
+  const body = await readJsonBody(req);
+  const eid = String(body.eid || "");
+  const label = euiccLabel(body.label);
+  if (!isEid(eid) || label === null) {
+    sendJson(res, 400, { ok: false, error: "Invalid EID or label." });
+    return;
+  }
+  const state = readEuiccState();
+  if (label) state.labels[eid] = label;
+  else delete state.labels[eid];
+  writeEuiccState(state);
+  invalidateEuiccInventory();
+  sendJson(res, 200, { ok: true, eid, label });
+  return;
+}
+
+async function apiRouteEuiccAid(req, res, url) {
+  const body = await readJsonBody(req);
+  const aid = normalizeIsdrAid(body.aid);
+  if (!aid || String(body.confirm || "").toUpperCase() !== "ADD") {
+    sendJson(res, 400, { ok: false, error: "Enter a valid ISD-R AID and confirm ADD." });
+    return;
+  }
+  const lpac = findLpac();
+  if (!lpac) {
+    sendJson(res, 200, { ok: false, error: "lpac.exe not found" });
+    return;
+  }
+  const chipResult = await runLpac(lpac, portArg(url), ["chip", "info"], 30000, { aid });
+  const chip = chipResult.ok ? parseLpacData(chipResult.stdout) : null;
+  if (!chip || !isEid(chip.eidValue)) {
+    sendJson(res, 422, { ok: false, error: "This AID did not return a valid EID." });
+    return;
+  }
+  const state = readEuiccState();
+  state.aids[chip.eidValue] = aid;
+  writeEuiccState(state);
+  invalidateEuiccInventory();
+  sendJson(res, 200, { ok: true, eid: chip.eidValue, aid });
+  return;
+}
+
+async function apiRouteLpacChip(req, res, url) {
+  const lpac = findLpac();
+  if (!lpac) {
+    sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
+    return;
+  }
+  const aid = requestedAid(url);
+  if (!aid) { sendJson(res, 400, { ok: false, error: "Invalid ISD-R AID." }); return; }
+  const result = await runLpac(lpac, portArg(url), ["chip", "info"], 60000, { aid });
+  sendJson(res, 200, result);
+  return;
+}
+
+async function apiRouteLpacDiscovery(req, res, url) {
+  const lpac = findLpac();
+  if (!lpac) {
+    sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
+    return;
+  }
+  const aid = requestedAid(url);
+  if (!aid) { sendJson(res, 400, { ok: false, error: "Invalid ISD-R AID." }); return; }
+  const result = await runLpac(lpac, portArg(url), ["profile", "discovery"], 180000, { aid });
+  sendJson(res, 200, result);
+  return;
+}
+
+async function apiRouteLpacProfiles(req, res, url) {
+  const lpac = findLpac();
+  if (!lpac) {
+    sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
+    return;
+  }
+  const aid = requestedAid(url);
+  if (!aid) { sendJson(res, 400, { ok: false, error: "Invalid ISD-R AID." }); return; }
+  const result = await runLpac(lpac, portArg(url), ["profile", "list"], 60000, { aid });
+  sendJson(res, 200, result);
+  return;
+}
+
+async function apiRouteLpacProfileAction(req, res, url) {
+  if (process.env.ALLOW_PROFILE_ACTIONS !== "1") {
+    sendJson(res, 403, {
+      ok: false,
+      error: "Profile writes are disabled. Set ALLOW_PROFILE_ACTIONS=1 on the local server first.",
+    });
     return;
   }
 
-  if (url.pathname === "/api/ecm-driver-install" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_DRIVER_INSTALL", "ECM driver installation is available only in the Windows desktop app.")) return;
-    const body = await readJsonBody(req);
-    if (String(body.confirm || "").toUpperCase() !== "ECMDRIVER") {
-      sendJson(res, 400, { ok: false, error: "Confirm ECMDRIVER before installing a Windows driver." });
-      return;
-    }
-    if (driverInstallRunning) {
-      sendJson(res, 409, { ok: false, error: "An ECM driver operation is already running." });
-      return;
-    }
-
-    driverInstallRunning = true;
-    try {
-      const result = await runPowerShell(["-File", script("install-quectel-ecm-driver.ps1")], 600000);
-      let detail = null;
-      try { detail = JSON.parse(String(result.stdout || "").trim()); } catch {}
-      const response = detail ? { ...result, detail } : result;
-      sendJson(res, result.ok && detail?.ok ? 200 : 502, response);
-    } finally {
-      driverInstallRunning = false;
-      networkSampler?.invalidate();
-      invalidateVoicePnp();
-    }
+  const body = await readJsonBody(req);
+  const action = String(body.action || "").toLowerCase();
+  const aid = requestedAid(url, body);
+  const id = profileId(body.id);
+  const confirm = String(body.confirm || "").toUpperCase();
+  if (!aid || !["enable", "disable", "delete"].includes(action) || !id || !["ENABLE", "DISABLE", "DELETE"].includes(confirm) || confirm !== action.toUpperCase()) {
+    sendJson(res, 400, { ok: false, error: "Invalid profile action or confirmation." });
     return;
   }
 
-  if (url.pathname === "/api/at" && req.method === "POST") {
-    const body = await readJsonBody(req);
-    const command = body.command;
-    if (!isSafeAt(command)) {
-      sendJson(res, 400, {
-        ok: false,
-        code: null,
-        stdout: "",
-        stderr: "Blocked by safe AT guard. Set ALLOW_DANGEROUS_AT=1 on the server to allow risky write commands.",
-      });
-      return;
-    }
-    const result = await enqueueAt(portArg(url), [command.trim()], 30000);
-    const accepted = atAccepted(result);
-    sendJson(res, accepted ? 200 : 502, { ...result, ok: accepted, ...(accepted ? {} : { error: "The modem did not return a successful final OK response." }) });
+  const lpac = findLpac();
+  if (!lpac) {
+    sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
     return;
   }
 
-  if (url.pathname === "/api/euicc-inventory") {
-    const lpac = findLpac();
-    if (!lpac) {
-      sendJson(res, 200, { ok: false, eids: [], count: 0, error: "lpac.exe not found" });
-      return;
-    }
-    const result = await discoverEuiccInventory(lpac, portArg(url), { force: url.searchParams.get("refresh") === "1" });
-    sendJson(res, 200, result);
+  if (action === "delete" && process.env.ALLOW_PROFILE_DELETE !== "1") {
+    sendJson(res, 403, { ok: false, error: "Profile deletion is disabled." });
+    return;
+  }
+  const args = action === "delete" ? ["profile", "delete", id] : ["profile", action, id, "1"];
+  const result = await runLpacWrite(lpac, portArg(url), args, 90000, aid, body.expectedEid);
+  const verification = action === "enable" && result.ok ? await verifyProfileActivation(portArg(url), id) : null;
+  sendJson(res, result.ok ? 200 : 502, { ...result, verification });
+  return;
+}
+
+async function apiRouteLpacProfileNickname(req, res, url) {
+  if (featureLocked(res, "ALLOW_PROFILE_NICKNAME", "Profile nickname changes are disabled. Start eSIM management first.")) return;
+  const body = await readJsonBody(req);
+  const aid = requestedAid(url, body);
+  const id = profileId(body.id);
+  const nickname = profileNickname(body.nickname);
+  if (!aid || !id || !nickname || String(body.confirm || "").toUpperCase() !== "RENAME") {
+    sendJson(res, 400, { ok: false, error: "Enter a profile nickname and confirm RENAME." });
+    return;
+  }
+  const lpac = findLpac();
+  if (!lpac) {
+    sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
+    return;
+  }
+  const result = await runLpacWrite(lpac, portArg(url), ["profile", "nickname", id, nickname], 90000, aid, body.expectedEid);
+  sendJson(res, result.ok ? 200 : 502, result);
+  return;
+}
+
+async function apiRouteLpacNotifications(req, res, url) {
+  const lpac = findLpac();
+  if (!lpac) {
+    sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
+    return;
+  }
+  const aid = requestedAid(url);
+  if (!aid) { sendJson(res, 400, { ok: false, error: "Invalid ISD-R AID." }); return; }
+  const result = await runLpac(lpac, portArg(url), ["notification", "list"], 60000, { aid });
+  sendJson(res, 200, result);
+  return;
+}
+
+async function apiRouteLpacNotificationsProcess(req, res, url) {
+  if (featureLocked(res, "ALLOW_PROFILE_NOTIFICATIONS", "Notification processing is disabled. Start eSIM management first.")) return;
+  const body = await readJsonBody(req);
+  const aid = requestedAid(url, body);
+  if (!aid || String(body.confirm || "").toUpperCase() !== "PROCESS") {
+    sendJson(res, 400, { ok: false, error: "Confirm PROCESS before sending profile notifications." });
+    return;
+  }
+  const lpac = findLpac();
+  if (!lpac) {
+    sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
+    return;
+  }
+  const result = await runLpacWrite(lpac, portArg(url), ["notification", "process", "-a", "-r"], 180000, aid, body.expectedEid);
+  sendJson(res, result.ok ? 200 : 502, result);
+  return;
+}
+
+async function apiRouteLpacProfileDownload(req, res, url) {
+  if (featureLocked(res, "ALLOW_PROFILE_DOWNLOAD", "Profile download is disabled. Start the local download launcher first.")) return;
+
+  const body = await readJsonBody(req);
+  const aid = requestedAid(url, body);
+  const code = activationCode(body.activationCode);
+  if (!aid || !code || String(body.confirm || "").toUpperCase() !== "DOWNLOAD") {
+    sendJson(res, 400, { ok: false, error: "Enter a complete LPA:1 activation code and confirm DOWNLOAD." });
     return;
   }
 
-  if (url.pathname === "/api/euicc-label" && req.method === "POST") {
-    const body = await readJsonBody(req);
-    const eid = String(body.eid || "");
-    const label = euiccLabel(body.label);
-    if (!isEid(eid) || label === null) {
-      sendJson(res, 400, { ok: false, error: "Invalid EID or label." });
-      return;
-    }
-    const state = readEuiccState();
-    if (label) state.labels[eid] = label;
-    else delete state.labels[eid];
-    writeEuiccState(state);
-    invalidateEuiccInventory();
-    sendJson(res, 200, { ok: true, eid, label });
+  const lpac = findLpac();
+  if (!lpac) {
+    sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
     return;
   }
 
-  if (url.pathname === "/api/euicc-aid" && req.method === "POST") {
-    const body = await readJsonBody(req);
-    const aid = normalizeIsdrAid(body.aid);
-    if (!aid || String(body.confirm || "").toUpperCase() !== "ADD") {
-      sendJson(res, 400, { ok: false, error: "Enter a valid ISD-R AID and confirm ADD." });
-      return;
-    }
-    const lpac = findLpac();
-    if (!lpac) {
-      sendJson(res, 200, { ok: false, error: "lpac.exe not found" });
-      return;
-    }
-    const chipResult = await runLpac(lpac, portArg(url), ["chip", "info"], 30000, { aid });
-    const chip = chipResult.ok ? parseLpacData(chipResult.stdout) : null;
-    if (!chip || !isEid(chip.eidValue)) {
-      sendJson(res, 422, { ok: false, error: "This AID did not return a valid EID." });
-      return;
-    }
-    const state = readEuiccState();
-    state.aids[chip.eidValue] = aid;
-    writeEuiccState(state);
-    invalidateEuiccInventory();
-    sendJson(res, 200, { ok: true, eid: chip.eidValue, aid });
+  const result = redactResult(
+    await runLpacWrite(lpac, portArg(url), ["profile", "download", "-a", code], 300000, aid, body.expectedEid),
+    code,
+  );
+  sendJson(res, result.ok ? 200 : 502, result);
+  return;
+}
+
+const API_ROUTES = new Map([
+  ["/api/pairing", { ANY: apiRoutePairing }],
+  ["/api/stock-module-probe", { ANY: apiRouteStockModuleProbe }],
+  ["/api/stock-module-convert", { POST: apiRouteStockModuleConvert }],
+  ["/api/stock-module-usbnet", { POST: apiRouteStockModuleUsbnet }],
+  ["/api/ports", { ANY: apiRoutePorts }],
+  ["/api/device-check", { ANY: apiRouteDeviceCheck }],
+  ["/api/find-at", { ANY: apiRouteFindAt }],
+  ["/api/baseline", { ANY: apiRouteBaseline }],
+  ["/api/module-status", { ANY: apiRouteModuleStatus }],
+  ["/api/module-temperature", { ANY: apiRouteModuleTemperature }],
+  ["/api/card-status", { ANY: apiRouteCardStatus }],
+  ["/api/call-status", { ANY: apiRouteCallStatus }],
+  ["/api/call-end-reason", { ANY: apiRouteCallEndReason }],
+  ["/api/call-capabilities", { ANY: apiRouteCallCapabilities }],
+  ["/api/voice-runtime-status", { ANY: apiRouteVoiceRuntimeStatus }],
+  ["/api/voice-download-status", { ANY: apiRouteVoiceDownloadStatus }],
+  ["/api/voice-runtime-download", { POST: apiRouteVoiceRuntimeDownload }],
+  ["/api/call-ims-enable", { POST: apiRouteCallImsEnable }],
+  ["/api/call-ims-restore", { POST: apiRouteCallImsRestore }],
+  ["/api/voice-usb-enable", { POST: apiRouteVoiceUsbEnable }],
+  ["/api/voice-usb-restore", { POST: apiRouteVoiceUsbRestore }],
+  ["/api/voice-runtime-prepare", { POST: apiRouteVoiceRuntimePrepare }],
+  ["/api/voice-route-start", { POST: apiRouteVoiceRouteStart }],
+  ["/api/voice-route-stop", { POST: apiRouteVoiceRouteStop }],
+  ["/api/call-action", { POST: apiRouteCallAction }],
+  ["/api/default-route", { ANY: apiRouteDefaultRoute }],
+  ["/api/sms-watch", { POST: apiRouteSmsWatch }],
+  ["/api/sms-list", { ANY: apiRouteSmsList }],
+  ["/api/sms-delete", { POST: apiRouteSmsDelete }],
+  ["/api/sms-purge", { POST: apiRouteSmsPurge }],
+  ["/api/sms-send", { POST: apiRouteSmsSend }],
+  ["/api/ussd", { POST: apiRouteUssd }],
+  ["/api/usbnet-mode", { POST: apiRouteUsbnetMode }],
+  ["/api/windows-network", { ANY: apiRouteWindowsNetwork }],
+  ["/api/network-traffic", { ANY: apiRouteNetworkTraffic }],
+  ["/api/ecm-driver-install", { POST: apiRouteEcmDriverInstall }],
+  ["/api/at", { POST: apiRouteAt }],
+  ["/api/euicc-inventory", { ANY: apiRouteEuiccInventory }],
+  ["/api/euicc-label", { POST: apiRouteEuiccLabel }],
+  ["/api/euicc-aid", { POST: apiRouteEuiccAid }],
+  ["/api/lpac-chip", { ANY: apiRouteLpacChip }],
+  ["/api/lpac-discovery", { ANY: apiRouteLpacDiscovery }],
+  ["/api/lpac-profiles", { ANY: apiRouteLpacProfiles }],
+  ["/api/lpac-profile-action", { POST: apiRouteLpacProfileAction }],
+  ["/api/lpac-profile-nickname", { POST: apiRouteLpacProfileNickname }],
+  ["/api/lpac-notifications", { ANY: apiRouteLpacNotifications }],
+  ["/api/lpac-notifications-process", { POST: apiRouteLpacNotificationsProcess }],
+  ["/api/lpac-profile-download", { POST: apiRouteLpacProfileDownload }],
+]);
+
+function resolveApiRoute(pathname, method) {
+  const handlers = API_ROUTES.get(pathname);
+  return handlers?.[method] || handlers?.ANY;
+}
+
+async function handleApi(req, res, url) {
+  if (url.pathname === "/api/health") {
+    // Anyone on the LAN can reach this without the password, so the unauthenticated answer
+    // carries only what the page needs to decide whether to ask for it: the mode ("local" or
+    // "lan") decides the wording, while the machine name and every LAN address stay behind
+    // the password.
+    const authorized = isAuthorized(req);
+    const access = consoleAddresses();
+    sendJson(res, 200, {
+      ok: true,
+      name: "DJI 4G Assistant for Windows",
+      version: APP_VERSION,
+      // Bumped whenever the console API changes shape. Clients compare it instead of
+      // guessing from a failed request why the page and the server disagree.
+      apiVersion: CONSOLE_API_VERSION,
+      time: new Date().toISOString(),
+      ...(authorized ? {host: os.hostname(), ...access} : {accessMode: access.accessMode}),
+      authRequired: Boolean(consoleToken),
+      ...featureFlags(),
+    });
     return;
   }
 
-  if (url.pathname === "/api/lpac-chip") {
-    const lpac = findLpac();
-    if (!lpac) {
-      sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
+  // Check the password before the throttle so a correct one always works: the lockout is
+  // meant to slow guessing, and it should not make the owner wait a minute after a few typos.
+  const authorized = isAuthorized(req);
+  if (requestToken(req)) noteLogin(req, authorized);
+  if (!authorized) {
+    if (loginBlocked(req)) {
+      res.setHeader("retry-after", String(Math.ceil(LOGIN_WINDOW_MS / 1000)));
+      sendJson(res, 429, { ok: false, error: "Too many failed attempts. Wait a minute and try again." });
       return;
     }
-    const aid = requestedAid(url);
-    if (!aid) { sendJson(res, 400, { ok: false, error: "Invalid ISD-R AID." }); return; }
-    const result = await runLpac(lpac, portArg(url), ["chip", "info"], 60000, { aid });
-    sendJson(res, 200, result);
+    sendJson(res, 401, {
+      ok: false,
+      error: "Unauthorized",
+      authRequired: true,
+    });
     return;
   }
 
-  if (url.pathname === "/api/lpac-discovery") {
-    const lpac = findLpac();
-    if (!lpac) {
-      sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
-      return;
-    }
-    const aid = requestedAid(url);
-    if (!aid) { sendJson(res, 400, { ok: false, error: "Invalid ISD-R AID." }); return; }
-    const result = await runLpac(lpac, portArg(url), ["profile", "discovery"], 180000, { aid });
-    sendJson(res, 200, result);
+  const handler = resolveApiRoute(url.pathname, req.method);
+  if (!handler) {
+    sendJson(res, 404, { ok: false, error: "Unknown API" });
     return;
   }
-  if (url.pathname === "/api/lpac-profiles") {
-    const lpac = findLpac();
-    if (!lpac) {
-      sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
-      return;
-    }
-    const aid = requestedAid(url);
-    if (!aid) { sendJson(res, 400, { ok: false, error: "Invalid ISD-R AID." }); return; }
-    const result = await runLpac(lpac, portArg(url), ["profile", "list"], 60000, { aid });
-    sendJson(res, 200, result);
-    return;
-  }
-
-  if (url.pathname === "/api/lpac-profile-action" && req.method === "POST") {
-    if (process.env.ALLOW_PROFILE_ACTIONS !== "1") {
-      sendJson(res, 403, {
-        ok: false,
-        error: "Profile writes are disabled. Set ALLOW_PROFILE_ACTIONS=1 on the local server first.",
-      });
-      return;
-    }
-
-    const body = await readJsonBody(req);
-    const action = String(body.action || "").toLowerCase();
-    const aid = requestedAid(url, body);
-    const id = profileId(body.id);
-    const confirm = String(body.confirm || "").toUpperCase();
-    if (!aid || !["enable", "disable", "delete"].includes(action) || !id || !["ENABLE", "DISABLE", "DELETE"].includes(confirm) || confirm !== action.toUpperCase()) {
-      sendJson(res, 400, { ok: false, error: "Invalid profile action or confirmation." });
-      return;
-    }
-
-    const lpac = findLpac();
-    if (!lpac) {
-      sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
-      return;
-    }
-
-    if (action === "delete" && process.env.ALLOW_PROFILE_DELETE !== "1") {
-      sendJson(res, 403, { ok: false, error: "Profile deletion is disabled." });
-      return;
-    }
-    const args = action === "delete" ? ["profile", "delete", id] : ["profile", action, id, "1"];
-    const result = await runLpacWrite(lpac, portArg(url), args, 90000, aid, body.expectedEid);
-    const verification = action === "enable" && result.ok ? await verifyProfileActivation(portArg(url), id) : null;
-    sendJson(res, result.ok ? 200 : 502, { ...result, verification });
-    return;
-  }
-
-  if (url.pathname === "/api/lpac-profile-nickname" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_PROFILE_NICKNAME", "Profile nickname changes are disabled. Start eSIM management first.")) return;
-    const body = await readJsonBody(req);
-    const aid = requestedAid(url, body);
-    const id = profileId(body.id);
-    const nickname = profileNickname(body.nickname);
-    if (!aid || !id || !nickname || String(body.confirm || "").toUpperCase() !== "RENAME") {
-      sendJson(res, 400, { ok: false, error: "Enter a profile nickname and confirm RENAME." });
-      return;
-    }
-    const lpac = findLpac();
-    if (!lpac) {
-      sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
-      return;
-    }
-    const result = await runLpacWrite(lpac, portArg(url), ["profile", "nickname", id, nickname], 90000, aid, body.expectedEid);
-    sendJson(res, result.ok ? 200 : 502, result);
-    return;
-  }
-
-  if (url.pathname === "/api/lpac-notifications") {
-    const lpac = findLpac();
-    if (!lpac) {
-      sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
-      return;
-    }
-    const aid = requestedAid(url);
-    if (!aid) { sendJson(res, 400, { ok: false, error: "Invalid ISD-R AID." }); return; }
-    const result = await runLpac(lpac, portArg(url), ["notification", "list"], 60000, { aid });
-    sendJson(res, 200, result);
-    return;
-  }
-
-  if (url.pathname === "/api/lpac-notifications-process" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_PROFILE_NOTIFICATIONS", "Notification processing is disabled. Start eSIM management first.")) return;
-    const body = await readJsonBody(req);
-    const aid = requestedAid(url, body);
-    if (!aid || String(body.confirm || "").toUpperCase() !== "PROCESS") {
-      sendJson(res, 400, { ok: false, error: "Confirm PROCESS before sending profile notifications." });
-      return;
-    }
-    const lpac = findLpac();
-    if (!lpac) {
-      sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
-      return;
-    }
-    const result = await runLpacWrite(lpac, portArg(url), ["notification", "process", "-a", "-r"], 180000, aid, body.expectedEid);
-    sendJson(res, result.ok ? 200 : 502, result);
-    return;
-  }
-
-  if (url.pathname === "/api/lpac-profile-download" && req.method === "POST") {
-    if (featureLocked(res, "ALLOW_PROFILE_DOWNLOAD", "Profile download is disabled. Start the local download launcher first.")) return;
-
-    const body = await readJsonBody(req);
-    const aid = requestedAid(url, body);
-    const code = activationCode(body.activationCode);
-    if (!aid || !code || String(body.confirm || "").toUpperCase() !== "DOWNLOAD") {
-      sendJson(res, 400, { ok: false, error: "Enter a complete LPA:1 activation code and confirm DOWNLOAD." });
-      return;
-    }
-
-    const lpac = findLpac();
-    if (!lpac) {
-      sendJson(res, 200, { ok: false, code: null, stdout: "", stderr: "lpac.exe not found" });
-      return;
-    }
-
-    const result = redactResult(
-      await runLpacWrite(lpac, portArg(url), ["profile", "download", "-a", code], 300000, aid, body.expectedEid),
-      code,
-    );
-    sendJson(res, result.ok ? 200 : 502, result);
-    return;
-  }
-
-  sendJson(res, 404, { ok: false, error: "Unknown API" });
+  await handler(req, res, url);
 }
 
 const server = http.createServer((req, res) => {
@@ -2504,4 +2575,4 @@ if (require.main === module) {
 }
 
 
-module.exports = { reconfigureServer, invalidateDefaultRoute, classifyEgress, server, startServer, startBonjour, stopBonjour, pairingServiceName, localIps, primaryConsoleUrl, buildSmsPdus, smsSubmitResult, parseClcc, extractAtResponse, parseCallStatusResult, hasVoiceSession, parseModuleTemperature, parseDialString, buildCallAction, normalizeIccid, parseSimIdentity, normalizeIsdrAid, parseLpacData, mergeEuiccRecords, inventoryCandidateAids, scanEuiccInventory, atAccepted, sameUsbComposition, parseVoiceIdentity, voiceBackupSummary, parseSmsStorage, normalizeNetworkTrafficResult, redactModemIdentifiers };
+module.exports = { reconfigureServer, invalidateDefaultRoute, classifyEgress, resolveApiRoute, apiRouteCount: API_ROUTES.size, resetConsoleAddressCache: () => cachedConsoleAccess.reset(), server, startServer, startBonjour, stopBonjour, pairingServiceName, localIps, primaryConsoleUrl, buildSmsPdus, smsSubmitResult, parseClcc, extractAtResponse, parseCallStatusResult, hasVoiceSession, parseModuleTemperature, parseDialString, buildCallAction, normalizeIccid, parseSimIdentity, normalizeIsdrAid, parseLpacData, mergeEuiccRecords, inventoryCandidateAids, scanEuiccInventory, atAccepted, sameUsbComposition, parseVoiceIdentity, voiceBackupSummary, parseSmsStorage, normalizeNetworkTrafficResult, redactModemIdentifiers };

@@ -15,9 +15,10 @@ async function status(query, result = {ok: true, stdout: '+CPIN: READY\n+QCCID: 
     sendJson: (_res, code, body) => replies.push({code, body}),
   });
   vm.runInContext(source.slice(source.indexOf('function parseCardPresence('), source.indexOf('function inventoryCandidateAids(')), context);
-  const start = source.indexOf('  if (url.pathname === "/api/module-status")');
-  const end = source.indexOf('  if (url.pathname === "/api/module-temperature")', start);
-  await vm.runInContext('(async () => {' + source.slice(start, end) + '})()', context);
+  const start = source.indexOf("async function apiRouteModuleStatus(");
+  const end = source.indexOf("async function apiRouteModuleTemperature(", start);
+  vm.runInContext(source.slice(start, end), context);
+  await context.apiRouteModuleStatus({}, {}, context.url);
   return {call: calls[0], reply: replies[0].body, calls};
 }
 

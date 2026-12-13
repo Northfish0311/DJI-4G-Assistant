@@ -88,6 +88,27 @@ test("the discovery snapshot stays stable when empty and detects a later inserti
   assert.equal(rescans, 1);
 });
 
+test("card monitoring skips unrelated pages but remains active for card workflows", async () => {
+  const ui = startup();
+  await ui.context.quickStart();
+  ui.state.started = true;
+  const calls = [];
+  ui.context.requestAction = async action => {
+    calls.push(action);
+    return {data: {ok: true, stdout: "COM5"}, text: "COM5"};
+  };
+  vm.runInContext(automation.slice(automation.indexOf("async function monitorCard()"), automation.indexOf("async function sendAt()")), ui.context);
+
+  ui.view.id = "atlab";
+  await ui.context.monitorCard();
+  assert.deepEqual(calls, []);
+
+  ui.view.id = "sms";
+  await ui.context.monitorCard();
+  assert.deepEqual(calls, ["ports"]);
+  assert.ok(ui.actions.includes("/api/card-status?port=COM5"));
+});
+
 test("each expensive view loads once on first visit and is not preloaded by overview", async () => {
   const ui = startup();
   await ui.context.quickStart();

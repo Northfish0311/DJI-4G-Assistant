@@ -67,7 +67,8 @@ test("pairing API requires authentication and returns a scannable deep link", as
   process.env.PORT = String(port);
   process.env.HOST = "127.0.0.1";
   process.env.CONSOLE_TOKEN = "test_console_token_abcdefghijklmnopqrstuvwxyz";
-  const { server, startServer } = require("../web/server");
+  const { server, startServer, resetConsoleAddressCache } = require("../web/server");
+  resetConsoleAddressCache();
   const originalAddress = server.address;
 
   try {
@@ -109,9 +110,10 @@ test("pairing API requires authentication and returns a scannable deep link", as
     assert.match(payload.qrDataUrl, /^data:image\/png;base64,/);
     assert.equal(new URL(payload.deepLink).searchParams.get("token"), process.env.CONSOLE_TOKEN);
 
-    os.networkInterfaces = () => ({
+  os.networkInterfaces = () => ({
       Loopback: [{ family: "IPv4", internal: true, address: "127.0.0.1" }],
     });
+      resetConsoleAddressCache();
     const offline = await fetch(`http://127.0.0.1:${port}/api/pairing`, {
       headers: { "x-console-token": process.env.CONSOLE_TOKEN },
     });
@@ -120,9 +122,10 @@ test("pairing API requires authentication and returns a scannable deep link", as
     assert.equal(offlinePayload.ok, false);
     assert.equal(offlinePayload.qrDataUrl, undefined);
 
-    os.networkInterfaces = () => ({
+  os.networkInterfaces = () => ({
       WLAN: [{ family: "IPv4", internal: false, address: "192.168.50.21" }],
     });
+      resetConsoleAddressCache();
     const retry = await fetch(`http://127.0.0.1:${port}/api/pairing`, {
       headers: { "x-console-token": process.env.CONSOLE_TOKEN },
     });
