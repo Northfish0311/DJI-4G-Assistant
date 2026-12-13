@@ -1,10 +1,10 @@
 # DJI 4G Assistant（大疆 4G 助手）
 
-DJI 4G Assistant 是第一代大疆 4G 模块及部分兼容 USB LTE 模块的 Windows 管理软件，可查看网络状态、收发短信和管理 eSIM。以下是正式版 **1.9.7** 的使用方法；开发者可另看 [Tauri 实验版说明](lab/tauri/README.md)。
+DJI 4G Assistant 是第一代大疆 4G 模块及部分兼容 USB LTE 模块的 Windows 管理软件，可查看网络状态、收发短信和管理 eSIM。以下是正式版 **1.9.8** 的使用方法；开发者可另看 [Tauri 实验版说明](lab/tauri/README.md)。
 
 ## Windows 快速开始
 
-1. **下载软件。** 大多数人选[安装版（Windows 64 位）](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v1.9.7/DJI-4G-Assistant-Setup-1.9.7-x64.exe)，双击安装后，从开始菜单打开 **DJI 4G Assistant**。不想安装就选[免安装版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v1.9.7/DJI-4G-Assistant-Portable-1.9.7-x64.exe)，双击即可。两个版本功能相同，只选一个；升级前先退出旧版。
+1. **下载软件。** 大多数人选[安装版（Windows 64 位）](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v1.9.8/DJI-4G-Assistant-Setup-1.9.8-x64.exe)，双击安装后，从开始菜单打开 **DJI 4G Assistant**。不想安装就选[免安装版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v1.9.8/DJI-4G-Assistant-Portable-1.9.8-x64.exe)，双击即可。两个版本功能相同，只选一个；升级前先退出旧版。
 2. **插入模块。** 装好 SIM 卡或 eSIM 转接卡，把模块插到电脑的 USB 口。助手会自动查找设备，不用输入网址、COM 号，也不用装 Node.js。
 3. **打开你要用的页面。** 看来信点 **短信**，管理套餐点 **eSIM**，选择电脑是否使用卡流量点 **网络**。如果模块能上网、助手却找不到短信串口，先看 [Windows 驱动说明](docs/Windows驱动说明.md)。
 
@@ -17,7 +17,7 @@ DJI 4G Assistant 是第一代大疆 4G 模块及部分兼容 USB LTE 模块的 W
 | 只用模块收短信，不让电脑走这张卡上网 | **禁止大疆流量** | 电脑不会改走这张大疆网卡 | **允许大疆流量** |
 | 平时用 Wi-Fi，断线时可以用卡上网 | **优先使用 Wi-Fi** | 电脑仍可能使用卡流量 | **恢复原优先级** |
 
-禁止流量只停用模块的 USB 网卡，不修改 SIM、APN 或独立短信串口。**模块自带的 USB 管理网页也会暂时打不开**，这不等于卡坏了。新版桌面助手在停用或恢复后会只读检查短信控制口，也可在网络页手动重查；检查只发送 `AT+CPMS?`，不读取或删除短信正文。串口应答不代表运营商的新短信已送达；要确认收信，请实际发送一条测试短信，再到短信页刷新查看。手机浏览器不能操作这两个系统设置。[详细中文使用说明](docs/使用说明.md) · [1.9.7 更新说明](docs/RELEASE-v1.9.7.md)
+禁止流量只停用模块的 USB 网卡，不修改 SIM、APN 或独立短信串口。**模块自带的 USB 管理网页也会暂时打不开**，这不等于卡坏了。新版桌面助手在停用或恢复后会只读检查短信控制口，也可在网络页手动重查；检查只发送 `AT+CPMS?`，不读取或删除短信正文。串口应答不代表运营商的新短信已送达；要确认收信，请实际发送一条测试短信，再到短信页刷新查看。手机浏览器不能操作这两个系统设置。[详细中文使用说明](docs/使用说明.md) · [1.9.8 更新说明](docs/RELEASE-v1.9.8.md)
 
 ## 手机和平板
 
