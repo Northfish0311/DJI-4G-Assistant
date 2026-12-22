@@ -69,6 +69,15 @@ test("network polling never stacks slow Windows adapter reads", () => {
   assert.match(server, /if \(!networkSampler\) networkSampler = createNetworkSampler/);
   assert.match(server, /await networkSampler\.sample\(/);
   assert.match(server, /script\("network-counters\.ps1"\)/);
+  const counters = read("scripts/windows/network-counters.ps1");
+  for (const source of [server, counters]) {
+    assert.match(source, /\$performanceFilter = "Name LIKE '%Quectel%'/);
+    assert.match(source, /Win32_PerfRawData_Tcpip_NetworkInterface -Filter \$performanceFilter -Property Name,BytesReceivedPersec,BytesSentPersec/);
+    assert.match(source, /-notmatch 'WFP Native MAC Layer'/);
+    assert.match(source, /if \(\$adapters\.Count -gt 0\) \{/);
+  }
+  assert.match(counters, /OperationalStatus\]::NotPresent/);
+  assert.match(server, /-notmatch '\^Not \?Present\$'/);
   // Presence must come from .NET: pnputil costs ~11 s and Win32_PnPSignedDriver ~2.4 s per
   // read, which is what made this page wait. Neither may creep back in.
   assert.match(server, /\[System\.Net\.NetworkInformation\.NetworkInterface\]::GetAllNetworkInterfaces\(\)/);
@@ -78,6 +87,15 @@ test("network polling never stacks slow Windows adapter reads", () => {
   assert.match(server, /if \(\$targetPresent\) \{\s*\$driver = Get-CimInstance Win32_PnPSignedDriver/);
   assert.match(server, /Get-NetIPAddress -InterfaceIndex \$adapter\.ifIndex/);
   assert.match(server, /Get-NetRoute -InterfaceIndex \$adapter\.ifIndex/);
+});
+
+test("the Windows network action sends text, not PowerShell format objects", () => {
+  const server = read("web/server.js");
+  const block = server.split("async function apiRouteWindowsNetwork")[1].split("async function apiRouteNetworkTraffic")[0];
+  // The resident host stringifies its pipeline output, so Format-Table/Format-List must be
+  // turned into text here or the page shows Microsoft.PowerShell.Commands.* type names.
+  assert.match(block, /Format-Table -AutoSize \| Out-String/);
+  assert.match(block, /Format-List \| Out-String/);
 });
 
 test("system guidance is fully translated instead of mixing English into Chinese", () => {
@@ -310,6 +328,13 @@ test("ignores Bluetooth COM ports during modem discovery", () => {
   assert.match(finder, /for \(\$pass = 1; \$pass -le 2/);
   assert.match(finder, /foreach \(\$command in @\("AT", "ATI"\)\)/);
   assert.match(finder, /Waiting briefly for newly attached USB serial interfaces/);
+  const inventory = finder.split("function Get-SerialInventory")[1].split("function Test-AtPort")[0];
+  assert.ok(inventory.indexOf("[System.IO.Ports.SerialPort]::GetPortNames()") < inventory.indexOf("Get-CimInstance Win32_SerialPort"));
+  assert.match(inventory, /if \(\$portNames\.Count -eq 0\)\s*\{\s*return @\(\)/);
+  assert.match(inventory, /\$PreviousInventory = @\(\)/);
+  assert.match(inventory, /\$previousInventoryComplete = \$PreviousInventory\.Count -eq \$portNames\.Count/);
+  assert.match(inventory, /\[string\]::Join\("\|", \$previousNames\).*\[string\]::Join\("\|", \$portNames\)/s);
+  assert.match(finder, /Get-SerialInventory -PreviousInventory \$previousInventory/);
   assert.doesNotMatch(finder, /Get-PnpDevice -PresentOnly/);
   assert.match(finder, /Win32_PnPEntity -Filter \$filter/);
   assert.match(diagnostics, /none are USB modem interfaces/);

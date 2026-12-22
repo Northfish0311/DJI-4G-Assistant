@@ -1,6 +1,25 @@
 $ErrorActionPreference = "Continue"
 
 function Get-SerialInventory {
+  param(
+    [Parameter()]
+    [object[]]$PreviousInventory = @()
+  )
+
+  $portNames = @([System.IO.Ports.SerialPort]::GetPortNames() | Sort-Object)
+  if ($portNames.Count -eq 0) {
+    return @()
+  }
+
+  $previousNames = @($PreviousInventory | ForEach-Object { $_.PortName } | Sort-Object)
+  $previousInventoryComplete = $PreviousInventory.Count -eq $portNames.Count -and
+    @($PreviousInventory | Where-Object { [string]::IsNullOrWhiteSpace($_.Identity) }).Count -eq 0
+  if ($previousNames.Count -eq $portNames.Count -and
+      [string]::Join("|", $previousNames) -eq [string]::Join("|", $portNames) -and
+      $previousInventoryComplete) {
+    return @($PreviousInventory)
+  }
+
   $details = @{}
   try {
     Get-CimInstance Win32_SerialPort -ErrorAction Stop | ForEach-Object {
@@ -11,7 +30,7 @@ function Get-SerialInventory {
     # Port probing still works when Windows blocks the optional metadata query.
   }
 
-  $items = foreach ($portName in ([System.IO.Ports.SerialPort]::GetPortNames() | Sort-Object)) {
+  $items = foreach ($portName in $portNames) {
     $detail = $details[$portName.ToUpperInvariant()]
     $identity = if ($detail) {
       "$($detail.Name) $($detail.Description) $($detail.PNPDeviceID)"
@@ -77,9 +96,11 @@ function Test-AtPort {
 
 $attempted = 0
 $seen = @{}
+$previousInventory = @()
 
 for ($pass = 1; $pass -le 2; $pass += 1) {
-  $ports = @(Get-SerialInventory)
+  $ports = @(Get-SerialInventory -PreviousInventory $previousInventory)
+  $previousInventory = $ports
   # Capture the same inventory we are about to probe, including an empty list.
   $portNames = @($ports | ForEach-Object { $_.PortName } | Sort-Object)
   Write-Host ("PORT_SNAPSHOT=" + ($portNames -join ','))

@@ -2012,7 +2012,7 @@ $pattern = 'Quectel|手机网络|Mobile Broadband|WWAN|Cellular'
 $adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {
   $_.InterfaceDescription -match $pattern -or $_.Name -match $pattern
 })
-$adapters | Select-Object Name,Status,LinkSpeed,MacAddress,InterfaceDescription | Format-Table -AutoSize
+$adapters | Select-Object Name,Status,LinkSpeed,MacAddress,InterfaceDescription | Format-Table -AutoSize | Out-String
 foreach ($adapter in $adapters) {
   $address = Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
     Where-Object { $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1
@@ -2024,7 +2024,7 @@ foreach ($adapter in $adapters) {
     IPv4Address = if ($address) { "$($address.IPAddress)/$($address.PrefixLength)" } else { '' }
     IPv4DefaultGateway = if ($route) { [string]$route.NextHop } else { '' }
     DnsServer = if ($dns) { ($dns.ServerAddresses -join ', ') } else { '' }
-  } | Format-List
+  } | Format-List | Out-String
 }
 `;
   const result = await runPowerShell(["-Command", ps]);
@@ -2052,9 +2052,15 @@ if ($driver -and $driver.DriverVersion) {
 $driverReady = [bool]($targetPresent -and $driver -and $driver.DeviceName -eq 'Quectel ECM Adapter' -and $driverVersion -and $driverVersion -ge [version]'19.0.33.201')
 $items = @()
 $adapters = @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object {
-  $_.InterfaceDescription -match 'Quectel|Mobile Broadband|WWAN|Cellular|Remote NDIS|USB Ethernet'
+  $_.InterfaceDescription -match 'Quectel|Mobile Broadband|WWAN|Cellular|Remote NDIS|USB Ethernet' -and
+  $_.InterfaceDescription -notmatch 'WFP Native MAC Layer' -and
+  [string]$_.Status -notmatch '^Not ?Present$'
 })
-$performance = @(Get-CimInstance Win32_PerfRawData_Tcpip_NetworkInterface -ErrorAction SilentlyContinue)
+$performance = @()
+if ($adapters.Count -gt 0) {
+  $performanceFilter = "Name LIKE '%Quectel%' OR Name LIKE '%Mobile Broadband%' OR Name LIKE '%WWAN%' OR Name LIKE '%Cellular%' OR Name LIKE '%Remote NDIS%' OR Name LIKE '%USB Ethernet%'"
+  $performance = @(Get-CimInstance Win32_PerfRawData_Tcpip_NetworkInterface -Filter $performanceFilter -Property Name,BytesReceivedPersec,BytesSentPersec -ErrorAction SilentlyContinue)
+}
 $performanceSampledAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 if (-not $targetPresent) {
   $adapters = @($adapters | Where-Object { $_.InterfaceDescription -ne 'Quectel ECM Adapter' })

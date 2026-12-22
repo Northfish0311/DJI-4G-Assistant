@@ -2,9 +2,16 @@ $ErrorActionPreference = 'Stop'
 
 try {
   $adapters = @([System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object {
-    $_.Description -match 'Quectel|Mobile Broadband|WWAN|Cellular|Remote NDIS|USB Ethernet'
+    $_.Description -match 'Quectel|Mobile Broadband|WWAN|Cellular|Remote NDIS|USB Ethernet' -and
+    $_.Description -notmatch 'WFP Native MAC Layer' -and
+    $_.OperationalStatus -ne [System.Net.NetworkInformation.OperationalStatus]::NotPresent
   })
-  $performance = @(Get-CimInstance Win32_PerfRawData_Tcpip_NetworkInterface -ErrorAction SilentlyContinue)
+  # WFP filter layers and absent interfaces are not adapter rows in the full inventory.
+  $performance = @()
+  if ($adapters.Count -gt 0) {
+    $performanceFilter = "Name LIKE '%Quectel%' OR Name LIKE '%Mobile Broadband%' OR Name LIKE '%WWAN%' OR Name LIKE '%Cellular%' OR Name LIKE '%Remote NDIS%' OR Name LIKE '%USB Ethernet%'"
+    $performance = @(Get-CimInstance Win32_PerfRawData_Tcpip_NetworkInterface -Filter $performanceFilter -Property Name,BytesReceivedPersec,BytesSentPersec -ErrorAction SilentlyContinue)
+  }
   $performanceSampledAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   $items = @()
   foreach ($adapter in $adapters) {
