@@ -917,6 +917,27 @@ function hasVoiceSession(snapshot) {
   return snapshot.voiceCalls.some((call) => call.state !== "disconnected");
 }
 
+function callIdleFailure(snapshot) {
+  if (!snapshot?.ok) return { ok: false, code: "CALL_STATUS_UNAVAILABLE", error: "Could not verify call state. No change was made." };
+  if (snapshot.calls.some((call) => call.state !== "disconnected") || (snapshot.activity !== null && snapshot.activity !== 0)) {
+    return { ok: false, code: "CALL_ACTIVE", error: "Handle the current call before continuing. No change was made." };
+  }
+  return null;
+}
+
+async function checkCallIdle(portName) {
+  if (!portName) return callIdleFailure(null);
+  try {
+    return callIdleFailure(parseCallStatusResult(await runAtCommands(portName, ["AT+CLCC", "AT+CPAS"], 20000)));
+  } catch {
+    return callIdleFailure(null);
+  }
+}
+
+async function checkMaintenanceIdle() {
+  return enqueueSerial(async () => (await checkCallIdle(detectedAtPort)) || { ok: true });
+}
+
 function parseModuleTemperature(text) {
   const sensors = [];
   const source = String(text || "");
@@ -1433,6 +1454,8 @@ async function apiRouteStockModuleUsbnet(req, res, url) {
   // One serial session: a status poll landing between the write and the reboot would
   // otherwise observe (or disturb) a configuration that is still being applied.
   const outcome = await enqueueSerial(async () => {
+    const busy = await checkCallIdle(portName);
+    if (busy) return { status: 409, body: busy };
     const baseline = await runAtCommands(portName, ["AT+QCFG=\"usbcfg\"", "AT+QCFG=\"usbnet\""], 30000);
     if (!baseline.ok || !isTargetUsbConfig(baseline.stdout)) {
       return { status: 409, body: { ok: false, error: "The AT port did not report target USB identity 2C7C:0125. Reconnect the converted module and run Find AT first.", baseline } };
@@ -1612,7 +1635,8 @@ async function apiRouteCallImsEnable(req, res, url) {
   const result = await enqueueSerial(async () => {
     const portName = portArg(url);
     const baseline = await runAtCommands(portName, ["ATI", "AT+CGSN", "AT+CLCC", 'AT+QCFG="ims"'], 30000);
-    if (parseClcc(baseline.stdout).some(call => call.isVoice && call.state !== "disconnected")) return { ok: false, error: "End the voice call before changing IMS." };
+    const busy = callIdleFailure(parseCallStatusResult(baseline));
+    if (busy) return busy;
     let identity;
     try { identity = parseVoiceIdentity(baseline.stdout); }
     catch { return { ok: false, code: "VOICE_SETUP_UNSUPPORTED", error: "IMS setup only supports verified QDC507GLEFM21 firmware." }; }
@@ -1644,7 +1668,8 @@ async function apiRouteCallImsRestore(req, res, url) {
   const result = await enqueueSerial(async () => {
     const portName = portArg(url);
     const baseline = await runAtCommands(portName, ["ATI", "AT+CGSN", "AT+CLCC", 'AT+QCFG="ims"'], 30000);
-    if (parseClcc(baseline.stdout).some(call => call.isVoice && call.state !== "disconnected")) return { ok: false, error: "End the voice call before restoring IMS." };
+    const busy = callIdleFailure(parseCallStatusResult(baseline));
+    if (busy) return busy;
     let identity;
     try { identity = parseVoiceIdentity(baseline.stdout); }
     catch { return { ok: false, code: "VOICE_SETUP_UNSUPPORTED", error: "IMS restore only supports verified QDC507GLEFM21 firmware." }; }
@@ -1677,7 +1702,9 @@ async function apiRouteVoiceUsbEnable(req, res, url) {
   // Identity, QADBKEY, the protected write, the readback and the reboot form one
   // transaction: an interleaved status poll could read a half-applied composition.
   const outcome = await enqueueSerial(async () => {
-    const baseline = await runAtCommands(portName, ["ATI", "AT+GMR", "AT+CGMM", "AT+CGSN", "AT+QCFG=\"usbcfg\""], 45000);
+    const baseline = await runAtCommands(portName, ["ATI", "AT+GMR", "AT+CGMM", "AT+CGSN", "AT+CLCC", "AT+QCFG=\"usbcfg\""], 45000);
+    const busy = callIdleFailure(parseCallStatusResult(baseline));
+    if (busy) return { status: 409, body: busy };
     if (!baseline.ok) {
       return { status: 502, body: { ok: false, error: "Could not read the module identity and USB baseline.", baseline: redactModemIdentifiers(baseline) } };
     }
@@ -1742,9 +1769,8 @@ async function apiRouteVoiceUsbRestore(req, res, url) {
   // Baseline, the restore write, its readback and the reboot stay in one session.
   const outcome = await enqueueSerial(async () => {
     const baseline = await runAtCommands(portName, ["ATI", "AT+GMR", "AT+CGMM", "AT+CGSN", "AT+CLCC", "AT+QCFG=\"usbcfg\""], 45000);
-    if (parseClcc(baseline.stdout).some((call) => call.isVoice && call.state !== "disconnected")) {
-      return { status: 409, body: { ok: false, error: "End the current voice call before restoring USB settings." } };
-    }
+    const busy = callIdleFailure(parseCallStatusResult(baseline));
+    if (busy) return { status: 409, body: busy };
     let identity;
     let current;
     try {
@@ -1844,12 +1870,20 @@ async function apiRouteCallAction(req, res, url) {
     return;
   }
   const outcome = await enqueueSerial(async () => {
+    if (callAction.action === "dial") {
+      const busy = await checkCallIdle(portArg(url));
+      if (busy) return { busy };
+    }
     const result = await runAtCommands(portArg(url), callAction.commands, 30000);
     const accepted = atAccepted(result);
     if (accepted || callAction.action !== "dial") return { result, accepted };
     const diagnostic = await runAtCommands(portArg(url), ["AT+CEER", 'AT+QCFG="ims"', "AT+CEREG?", "AT+CREG?", "AT+CGDCONT?", "AT+CGACT?"], 30000);
     return { result, accepted, voiceNetwork: parseVoiceNetwork(diagnostic.stdout) };
   }, {priority: 10, waitMs: 30000});
+  if (outcome.busy) {
+    sendJson(res, 409, outcome.busy);
+    return;
+  }
   const { result, accepted, voiceNetwork } = outcome;
   if (accepted && ["hangup", "reject"].includes(callAction.action) && voiceRuntime.routeActive) {
     enqueueVoice(() => voiceRuntime.stopRoute()).catch((error) => console.error("VOICE_ROUTE_STOP", error.message));
@@ -1989,18 +2023,21 @@ async function apiRouteUsbnetMode(req, res, url) {
     return;
   }
   const portName = portArg(url);
-  const baseline = await enqueueAt(portName, ["AT+QCFG=\"usbcfg\"", "AT+QCFG=\"usbnet\""], 30000);
-  if (!baseline.ok || !isTargetUsbConfig(baseline.stdout)) {
-    sendJson(res, 409, { ok: false, error: "The connected module is not the verified 2C7C:0125 target. No write was made.", baseline });
-    return;
-  }
-  const write = await enqueueAt(portName, [`AT+QCFG="usbnet",${mode}`], 30000);
-  if (!write.ok || !/(^|\r?\n)OK(\r?\n|$)/i.test(write.stdout)) {
-    sendJson(res, 502, { ok: false, error: "The module rejected the requested USB mode. No reboot command was sent.", write });
-    return;
-  }
-  const reboot = await enqueueAt(portName, ["AT+CFUN=1,1"], 15000);
-  sendJson(res, 200, { ok: true, baseline, write, reboot, message: `usbnet=${mode} was accepted. The module is restarting and will reconnect shortly.` });
+  const outcome = await enqueueSerial(async () => {
+    const busy = await checkCallIdle(portName);
+    if (busy) return { status: 409, body: busy };
+    const baseline = await runAtCommands(portName, ["AT+QCFG=\"usbcfg\"", "AT+QCFG=\"usbnet\""], 30000);
+    if (!baseline.ok || !isTargetUsbConfig(baseline.stdout)) {
+      return { status: 409, body: { ok: false, error: "The connected module is not the verified 2C7C:0125 target. No write was made.", baseline } };
+    }
+    const write = await runAtCommands(portName, ["AT+QCFG=\"usbnet\"," + mode], 30000);
+    if (!write.ok || !/(^|\r?\n)OK(\r?\n|$)/i.test(write.stdout)) {
+      return { status: 502, body: { ok: false, error: "The module rejected the requested USB mode. No reboot command was sent.", write } };
+    }
+    const reboot = await runAtCommands(portName, ["AT+CFUN=1,1"], 15000);
+    return { status: 200, body: { ok: true, baseline, write, reboot, message: "USB mode accepted. The module is restarting and will reconnect shortly." } };
+  });
+  sendJson(res, outcome.status, outcome.body);
   return;
 }
 
@@ -2581,4 +2618,6 @@ if (require.main === module) {
 }
 
 
-module.exports = { reconfigureServer, invalidateDefaultRoute, classifyEgress, resolveApiRoute, apiRouteCount: API_ROUTES.size, resetConsoleAddressCache: () => cachedConsoleAccess.reset(), server, startServer, startBonjour, stopBonjour, pairingServiceName, localIps, primaryConsoleUrl, buildSmsPdus, smsSubmitResult, parseClcc, extractAtResponse, parseCallStatusResult, hasVoiceSession, parseModuleTemperature, parseDialString, buildCallAction, normalizeIccid, parseSimIdentity, normalizeIsdrAid, parseLpacData, mergeEuiccRecords, inventoryCandidateAids, scanEuiccInventory, atAccepted, sameUsbComposition, parseVoiceIdentity, voiceBackupSummary, parseSmsStorage, normalizeNetworkTrafficResult, redactModemIdentifiers };
+module.exports = { checkMaintenanceIdle, callIdleFailure, reconfigureServer, invalidateDefaultRoute, classifyEgress, resolveApiRoute, apiRouteCount: API_ROUTES.size, resetConsoleAddressCache: () => cachedConsoleAccess.reset(), server, startServer, startBonjour, stopBonjour, pairingServiceName, localIps, primaryConsoleUrl, buildSmsPdus, smsSubmitResult, parseClcc, extractAtResponse, parseCallStatusResult, hasVoiceSession, parseModuleTemperature, parseDialString, buildCallAction, normalizeIccid, parseSimIdentity, normalizeIsdrAid, parseLpacData, mergeEuiccRecords, inventoryCandidateAids, scanEuiccInventory, atAccepted, sameUsbComposition, parseVoiceIdentity, voiceBackupSummary, parseSmsStorage, normalizeNetworkTrafficResult, redactModemIdentifiers };
+module.exports.checkMaintenanceIdle = checkMaintenanceIdle;
+module.exports.callIdleFailure = callIdleFailure;

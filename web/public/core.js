@@ -242,6 +242,13 @@ function registrationLabel(code) {
   return key ? t(key) : "";
 }
 
+function csqToDbm(csq) {
+  if ((typeof csq !== "string" && typeof csq !== "number") || (typeof csq === "string" && !csq.trim())) return null;
+  const value = Number(csq);
+  if (!Number.isInteger(value) || value < 0 || value > 31) return null;
+  return -113 + 2 * value;
+}
+
 function renderSummary() {
   const registration = registrationLabel(state.registrationCode);
   const registered = ["1", "5"].includes(state.registrationCode);
@@ -249,7 +256,8 @@ function renderSummary() {
   const connected = registered && !noService && Boolean(state.moduleIp) && !state.moduleReadError;
   document.querySelector("#vidPid").textContent = state.usb || t("unknown");
   document.querySelector("#atPort").textContent = state.atPort || t("unknown");
-  document.querySelector("#signalValue").textContent = state.signal && Number(state.signal) <= 31 ? `${state.signal}/31` : t("unknown");
+  const dBm = csqToDbm(state.signal);
+  document.querySelector("#signalValue").textContent = dBm === null ? t("unknown") : `${state.signal}/31 · ${dBm} dBm`;
   document.querySelector("#simState").textContent = state.sim || t("unknown");
   carrierValue.textContent = state.carrier || t("unknown");
   radioValue.textContent = noService ? t("noService") : state.radio || t("unknown");

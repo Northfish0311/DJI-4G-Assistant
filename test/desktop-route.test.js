@@ -29,7 +29,7 @@ function harness(overrides={}) {
   const origin = "http://127.0.0.1:8888", frame={url:origin+"/?token=fixture"}, wc={mainFrame:frame};
   const event={sender:wc,senderFrame:frame}, win={webContents:wc,isDestroyed:()=>false};
   const ops=[];
-  const handler=preferenceHandler({windowFor:()=>win,origin,confirm:async()=>true,
+  const handler=preferenceHandler({windowFor:()=>win,origin,confirm:async()=>true,checkIdle:async()=>({ok:true}),
     run:async(...args)=>{ops.push(args);return {code:0,guid};},...overrides});
   return {handler,event,ops};
 }
@@ -51,7 +51,13 @@ test("absence, denied confirmation, duplicate clicks and bad preflight ids do no
   assert.equal(await h.handler(h.event,"Restore"),19);answer(false);assert.equal(await first,15);
   assert.deepEqual(h.ops,[["Check"]]);
 });
-test("confirmed action pins the adapter GUID from preflight", async()=>{
+test("a call in progress or an unverified call state stops routing changes before any write", async()=>{
+  const busy=harness({checkIdle:async()=>({ok:false,code:"CALL_ACTIVE"}),run:async(...args)=>{if(args[0]!=="Check")return {code:1};return {code:0,guid};}});
+  assert.equal(await busy.handler(busy.event,"Prefer","zh"),22);
+  const unknown=harness({checkIdle:async()=>({ok:false,code:"CALL_STATUS_UNAVAILABLE"})});
+  assert.equal(await unknown.handler(unknown.event,"Prefer","zh"),23);
+  assert.deepEqual(unknown.ops,[["Check"]]);
+});test("confirmed action pins the adapter GUID from preflight", async()=>{
   const h=harness();assert.equal(await h.handler(h.event,"Prefer","zh"),0);
   assert.deepEqual(h.ops,[["Check"],["Prefer",guid]]);
 });

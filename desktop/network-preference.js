@@ -18,7 +18,7 @@ function runPreference(mode, guid) {
     }));
 }
 
-function preferenceHandler({windowFor, origin, confirm, changed = () => {}, run = runPreference}) {
+function preferenceHandler({windowFor, origin, confirm, changed = () => {}, checkIdle = async () => ({ok:false}), run = runPreference}) {
   let running = false;
   return async (event, mode, language) => {
     const trusted = () => {
@@ -54,6 +54,9 @@ function preferenceHandler({windowFor, origin, confirm, changed = () => {}, run 
       const idPattern = lock ? /^USB\\VID_2C7C&PID_0125&MI_04\\[a-z\d&._-]+$/i : guidPattern;
       if (!idPattern.test(deviceId) || !trusted()) return 21;
       if (!await confirm(windowFor(), mode, language === "zh") || !trusted()) return 15;
+      const idle = await checkIdle();
+      if (!idle?.ok) return idle?.code === "CALL_ACTIVE" ? 22 : 23;
+      if (!trusted()) return 21;
       const {code} = await run(mode, deviceId);
       if (code === 0) await changed();
       return code;

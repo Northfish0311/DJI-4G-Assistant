@@ -236,7 +236,7 @@ Object.assign(copy.zh, {
   routeResult10:"请先插入支持的 Quectel ECM 大疆模块；没有修改设置。", routeResult11:"检测到多个匹配的模块，仅保留要设置的那一个后再试。",
   routeResult12:"请先连接有 IPv4 默认路由的 Wi-Fi。", routeResult13:"这块网卡没有可恢复的备份。", routeResult14:"网卡在操作期间发生变化，请重新检查连接。",
   routeResult15:"已取消，没有修改设置。", routeResult16:"当前设置与备份或上次设置不符，已停止以免覆盖手动改动。", routeResult17:"设置未成功，本次修改已回退。",
-  routeResult18:"无法确认已完全回退。备份仍在，请接回同一网卡后点“恢复原优先级”。", routeResult19:"另一个网络优先级操作正在进行。", routeResult20:"当前网卡配置不受支持，不能安全继续。", routeResult21:"未能确认操作结果。请检查连接、管理员权限和当前优先级。"
+  routeResult18:"无法确认已完全回退。备份仍在，请接回同一网卡后点“恢复原优先级”。", routeResult19:"另一个网络优先级操作正在进行。", routeResult20:"当前网卡配置不受支持，不能安全继续。", routeResult21:"未能确认操作结果。请检查连接、管理员权限和当前优先级。", routeResult22:"模块正在通话或振铃，请先结束当前通话再操作；设置没有修改。", routeResult23:"暂时无法确认模块是否空闲，请稍后重试；设置没有修改。"
 });
 Object.assign(copy.en, {
   measuredAdapter:"Measured adapter", defaultIpv4:"Windows default IPv4 route", routeAbsent:"No default route", routeKindModule:"module", routeKindWifi:"Wi-Fi", routeKindVpn:"VPN/proxy adapter", routeKindEthernet:"Ethernet", routeUnavailable:"Unavailable", routeTie:"Equal priority: {names}",
@@ -250,7 +250,7 @@ Object.assign(copy.en, {
   routeResult13:"No saved settings for this adapter.", routeResult14:"The adapter changed. Check the connection.", routeResult15:"Cancelled. No settings changed.",
   routeResult16:"Settings differ from the backup or last applied preference. Stopped to protect manual changes.", routeResult17:"Could not apply the preference. Changes were rolled back.",
   routeResult18:"Could not confirm rollback. The backup was kept; reconnect the same adapter and restore.", routeResult19:"Another priority change is in progress.",
-  routeResult20:"Unsupported interface configuration.", routeResult21:"Could not verify the result. Check the adapter, administrator permission and current priority."
+  routeResult20:"Unsupported interface configuration.", routeResult21:"Could not verify the result. Check the adapter, administrator permission and current priority.", routeResult22:"The module is in a call or ringing. Finish the call before continuing; nothing was changed.", routeResult23:"Could not confirm the module is idle. Try again shortly; nothing was changed."
 });
 Object.assign(copy.en, {lanLocale: "en", lanOn: "LAN access is on", lanBadgeHint: "Devices on this network can connect to this PC. Turn it off on public networks or temporary hotspots.", lanOff: "LAN access is off", lanEnable: "Turn on LAN access", lanDisable: "Turn off LAN access", lanReset: "Reset pairing password", lanFailed: "The change did not complete. Try again.", lanBusy: "Finish the current operation or call first.", pairingLanOff: "LAN access is off. Turn it on below to connect a phone or tablet."});
 Object.assign(copy.zh, {lanLocale: "zh", lanOn: "局域网访问已开启", lanBadgeHint: "同一局域网内的设备可以连接这台电脑。在公共网络或临时热点下建议关闭。", lanOff: "局域网访问已关闭", lanEnable: "开启局域网访问", lanDisable: "关闭局域网访问", lanReset: "重置配对密码", lanFailed: "没有改成功，请重试。", lanBusy: "请先等当前操作或通话结束。", pairingLanOff: "局域网访问已关闭，点击下方按钮开启后即可连接手机或平板。"});

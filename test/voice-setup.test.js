@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { parseVoiceNetwork } = require('../web/voice-network');
-const { parseVoiceIdentity, parseClcc, atAccepted } = require('../web/server');
+const { parseVoiceIdentity, parseClcc, atAccepted, parseCallStatusResult } = require('../web/server');
 const source = fs.readFileSync(path.join(__dirname, '../web/server.js'), 'utf8');
 const enable = source.slice(source.indexOf("async function apiRouteCallImsEnable("), source.indexOf("async function apiRouteCallImsRestore("));
 async function runCase({ allowed = true, confirm = 'ENABLEIMS', firmware = 'QDC507GLEFM21', active = false, readback = 1 } = {}) {
@@ -13,7 +13,7 @@ async function runCase({ allowed = true, confirm = 'ENABLEIMS', firmware = 'QDC5
   const commands = [];
   let reply;
   const context = vm.createContext({
-    fs, path, dataRoot: directory, parseVoiceIdentity, parseVoiceNetwork, parseClcc, atAccepted,
+    fs, path, dataRoot: directory, parseVoiceIdentity, parseVoiceNetwork, parseClcc, atAccepted, parseCallStatusResult,
     process: { env: { ALLOW_VOICE_RUNTIME: allowed ? '1' : '' } },
     sendJson: (_res, status, data) => { reply = { status, data }; }, readJsonBody: async () => ({ confirm }),
     enqueueSerial: async task => task(), portArg: () => 'COM5',
@@ -24,6 +24,7 @@ async function runCase({ allowed = true, confirm = 'ENABLEIMS', firmware = 'QDC5
     },
   });
   vm.runInContext(source.slice(source.indexOf('function featureLocked('), source.indexOf('// Defence in depth')), context);
+  vm.runInContext(source.slice(source.indexOf('function callIdleFailure('), source.indexOf('function parseModuleTemperature(')), context);
   try {
     vm.runInContext(enable, context);
     await context.apiRouteCallImsEnable({ method: 'POST' }, {}, { pathname: '/api/call-ims-enable' });

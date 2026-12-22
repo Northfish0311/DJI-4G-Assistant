@@ -151,6 +151,7 @@ async function startDesktop() {
   configureRuntime(port);
   if (!smokeTest) ipcMain.handle("dongle:route-preference", preferenceHandler({
     windowFor: () => mainWindow, origin: "http://127.0.0.1:" + port,
+    checkIdle: () => require("../web/server").checkMaintenanceIdle(),
     changed: () => require("../web/server").invalidateDefaultRoute(),
     confirm: async (win, mode, zh) => {
       const restore = mode === "Restore";

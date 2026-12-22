@@ -35,7 +35,7 @@ function summaryHarness() {
     source.slice(source.indexOf("function formatBytes("), source.indexOf("function smsStatus(")),
     source.slice(source.indexOf("async function refreshModuleStatusQuietly()"), source.indexOf("async function openPairingDialog()")),
   ].join("\n"), context);
-  const api = vm.runInContext("({ state, updateSummary, renderSummary, refreshModuleStatusQuietly, renderTraffic })", context);
+  const api = vm.runInContext("({ state, updateSummary, renderSummary, csqToDbm, refreshModuleStatusQuietly, renderTraffic })", context);
   return { ...api, context, element, text: (id) => element(id).textContent };
 }
 
@@ -158,13 +158,26 @@ test("numeric operator and signal limits render without confusing COPS mode for 
   const ui = summaryHarness();
   ui.updateSummary('+COPS: 0,2,"46001",7\n+CSQ: 0,99');
   assert.equal(ui.text("#carrierValue"), "46001");
-  assert.equal(ui.text("#signalValue"), "0/31");
+  assert.equal(ui.text("#signalValue"), "0/31 · -113 dBm");
   ui.updateSummary("+CSQ: 31,99");
-  assert.equal(ui.text("#signalValue"), "31/31");
+  assert.equal(ui.text("#signalValue"), "31/31 · -51 dBm");
+  ui.updateSummary("+CSQ: 20,99");
+  assert.equal(ui.text("#signalValue"), "20/31 · -73 dBm");
+  ui.updateSummary("+CSQ: 32,99");
+  assert.equal(ui.text("#signalValue"), "未知");
   ui.state.language = "en";
   ui.updateSummary("+CEREG: 0,3\n+CSQ: 99,99\n+QNWINFO: No Service");
   assert.equal(ui.text("#signalValue"), "Unknown");
   assert.equal(ui.text("#connectionBadge"), "Registration denied");
+});
+
+test("CSQ conversion rejects missing and non-integer values without treating them as zero", () => {
+  const ui = summaryHarness();
+  for (const value of ["", "  ", null, undefined, false, "20.5", -1, 32, 99, NaN]) {
+    assert.equal(ui.csqToDbm(value), null);
+  }
+  assert.equal(ui.csqToDbm("0"), -113);
+  assert.equal(ui.csqToDbm(31), -51);
 });
 
 test("overview polling shares one pending read and discards results after a card change", async () => {

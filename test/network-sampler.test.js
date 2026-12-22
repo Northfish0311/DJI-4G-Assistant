@@ -70,11 +70,66 @@ test("driver changes invalidate a discovery already in progress", async () => {
   const before = sampler.sample();
   sampler.invalidate();
   finish(result([item]));
-  await before;
+  assert.equal((await before).ok, false);
   const after = sampler.sample();
   finish(result([item]));
   await after;
   assert.equal(reads, 2);
+});
+
+test("ordinary polls after invalidation share a fresh discovery, never the old result", async () => {
+  const finishes = [];
+  const sampler = createNetworkSampler({
+    readFull: () => new Promise(resolve => finishes.push(resolve)),
+    readFast: async () => result([fast]),
+  });
+  const old = sampler.sample();
+  sampler.invalidate();
+  const fresh = sampler.sample(), alsoFresh = sampler.sample();
+  assert.equal(fresh, alsoFresh);
+  finishes.shift()(result([item]));
+  assert.equal((await old).ok, false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(finishes.length, 1);
+  finishes.shift()(result([{...item, ipv4: "10.0.0.2"}]));
+  assert.equal(JSON.parse((await fresh).stdout)[0].ipv4, "10.0.0.2");
+});
+
+test("a second invalidation can queue another fresh discovery", async () => {
+  const finishes = [];
+  const sampler = createNetworkSampler({
+    readFull: () => new Promise(resolve => finishes.push(resolve)),
+    readFast: async () => result([fast]),
+  });
+  const first = sampler.sample();
+  sampler.invalidate();
+  const second = sampler.sample();
+  finishes.shift()(result([item]));
+  await first;
+  await new Promise(resolve => setImmediate(resolve));
+  sampler.invalidate();
+  const third = sampler.sample();
+  finishes.shift()(result([item]));
+  assert.equal((await second).ok, false);
+  await new Promise(resolve => setImmediate(resolve));
+  finishes.shift()(result([{...item, ipv4: "10.0.0.3"}]));
+  assert.equal(JSON.parse((await third).stdout)[0].ipv4, "10.0.0.3");
+});
+
+test("an invalidated quick sample is discarded without starting an extra discovery", async () => {
+  let finishFast, fullReads = 0;
+  const sampler = createNetworkSampler({
+    readFull: async () => result([{...item, receivedBytes: ++fullReads * 100}]),
+    readFast: () => new Promise(resolve => { finishFast = resolve; }),
+  });
+  await sampler.sample();
+  const old = sampler.sample();
+  sampler.invalidate();
+  const fresh = sampler.sample();
+  finishFast(result([fast]));
+  assert.equal((await old).ok, false);
+  assert.equal(JSON.parse((await fresh).stdout)[0].receivedBytes, 200);
+  assert.equal(fullReads, 2);
 });
 
 test("unplug and replug perform full discovery without leaking the previous adapter", async () => {
