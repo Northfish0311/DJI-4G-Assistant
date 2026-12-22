@@ -919,7 +919,13 @@ function hasVoiceSession(snapshot) {
 
 function callIdleFailure(snapshot) {
   if (!snapshot?.ok || !Array.isArray(snapshot.calls)) return { ok: false, code: "CALL_STATUS_UNAVAILABLE", error: "Could not verify call state. No change was made." };
-  if (snapshot.calls.some((call) => call.state !== "disconnected") || (Number.isInteger(snapshot.activity) && snapshot.activity !== 0)) {
+  // An active packet-data call is normal while the module is online; only voice calls block.
+  const voiceCalls = Array.isArray(snapshot.voiceCalls) ? snapshot.voiceCalls : snapshot.calls.filter((call) => call.isVoice);
+  if (voiceCalls.some((call) => call.state !== "disconnected")) {
+    return { ok: false, code: "CALL_ACTIVE", error: "Handle the current call before continuing. No change was made." };
+  }
+  // +CPAS 3 (ringing) and 4 (call in progress) mean a call; 1/2/5 are unavailable/unknown/asleep.
+  if (snapshot.activity === 3 || snapshot.activity === 4) {
     return { ok: false, code: "CALL_ACTIVE", error: "Handle the current call before continuing. No change was made." };
   }
   if (snapshot.activity !== 0) return { ok: false, code: "CALL_STATUS_UNAVAILABLE", error: "Could not verify call state. No change was made." };

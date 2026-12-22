@@ -18,10 +18,15 @@ test("maintenance requires both an empty call list and a confirmed idle activity
   for (const activity of ["ERROR", "OK", "+CPAS: 9\nOK", "+CPAS: 0\nERROR"]) {
     assert.equal(callIdleFailure(snapshot("OK", activity)).code, "CALL_STATUS_UNAVAILABLE");
   }
-  for (const activity of [1, 2, 3, 4, 5]) {
+  for (const activity of [3, 4]) {
     assert.equal(callIdleFailure(snapshot("OK", "+CPAS: " + activity + "\nOK")).code, "CALL_ACTIVE");
   }
+  for (const activity of [1, 2, 5]) {
+    assert.equal(callIdleFailure(snapshot("OK", "+CPAS: " + activity + "\nOK")).code, "CALL_STATUS_UNAVAILABLE");
+  }
   assert.equal(callIdleFailure(snapshot(call, "ERROR")).code, "CALL_ACTIVE");
+  // An active packet-data call is normal while the module is online; it must not block voice or maintenance.
+  assert.equal(callIdleFailure(snapshot('+CLCC: 1,1,0,1,0,"",128\nOK', "+CPAS: 0\nOK")), null);
   assert.equal(callIdleFailure({ok: true}).code, "CALL_STATUS_UNAVAILABLE");
 });
 
