@@ -3,13 +3,54 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { parseCallStatusResult, hasVoiceSession, extractAtResponse, atAccepted } = require("../web/server");
+const { parseCallStatusResult, hasVoiceSession, extractAtResponse, atAccepted, callIdleFailure } = require("../web/server");
 const { VoiceRuntimeManager, RUNTIME_KERNEL, RUNTIME_FILES, routeLaunchCommand } = require("../web/voice-runtime");
 const { readAppSource } = require("./helpers/app-source");
 const serverSource = fs.readFileSync(path.join(__dirname, "../web/server.js"), "utf8");
 const statusHandler = serverSource.slice(serverSource.indexOf("async function apiRouteCallStatus("), serverSource.indexOf("async function apiRouteCallEndReason("));
 const call = '+CLCC: 1,0,0,0,0,"10086",129\nOK\n';
 const framed = response => "----- AT+CLCC -----\n" + response + "\n----- AT+CPAS -----\n+CPAS: 4\nOK\n----- AT+CLIP? -----\n+CLIP: 1,1\nOK\n";
+
+test("maintenance requires both an empty call list and a confirmed idle activity", () => {
+  const snapshot = (clcc, cpas) => parseCallStatusResult({ok: true, stdout:
+    "----- AT+CLCC -----\n" + clcc + "\n----- AT+CPAS -----\n" + cpas + "\n"});
+  assert.equal(callIdleFailure(snapshot("OK", "+CPAS: 0\nOK")), null);
+  for (const activity of ["ERROR", "OK", "+CPAS: 9\nOK", "+CPAS: 0\nERROR"]) {
+    assert.equal(callIdleFailure(snapshot("OK", activity)).code, "CALL_STATUS_UNAVAILABLE");
+  }
+  for (const activity of [1, 2, 3, 4, 5]) {
+    assert.equal(callIdleFailure(snapshot("OK", "+CPAS: " + activity + "\nOK")).code, "CALL_ACTIVE");
+  }
+  assert.equal(callIdleFailure(snapshot(call, "ERROR")).code, "CALL_ACTIVE");
+  assert.equal(callIdleFailure({ok: true}).code, "CALL_STATUS_UNAVAILABLE");
+});
+
+test("dial sends no ATD when the queued idle check is busy or unconfirmed", async () => {
+  const guard = serverSource.slice(serverSource.indexOf("function callIdleFailure("), serverSource.indexOf("function parseModuleTemperature("));
+  const handler = serverSource.slice(serverSource.indexOf("async function apiRouteCallAction("), serverSource.indexOf("async function apiRouteDefaultRoute("));
+  for (const [activity, expected] of [["+CPAS: 0\nOK", 200], ["+CPAS: 4\nOK", 409], ["ERROR", 409]]) {
+    const commands = [];
+    let reply;
+    const context = vm.createContext({
+      parseCallStatusResult, atAccepted, featureLocked: () => false,
+      readJsonBody: async () => ({}), buildCallAction: () => ({action: "dial", commands: ["ATD10086;"]}),
+      portArg: () => "COM5", enqueueSerial: async task => task(),
+      runAtCommands: async (_port, items) => {
+        commands.push(Array.from(items));
+        return items[0] === "AT+CLCC"
+          ? {ok: true, stdout: "----- AT+CLCC -----\nOK\n----- AT+CPAS -----\n" + activity + "\n"}
+          : {ok: true, stdout: "OK\n"};
+      },
+      sendJson: (_res, status, data) => { reply = {status, data}; },
+    });
+    vm.runInContext(guard, context);
+    vm.runInContext(handler, context);
+    await context.apiRouteCallAction({}, {}, {});
+    assert.equal(reply.status, expected);
+    assert.deepEqual(commands[0], ["AT+CLCC", "AT+CPAS"]);
+    assert.equal(commands.some(items => items[0].startsWith("ATD")), expected === 200);
+  }
+});
 
 test("a failed, timed-out or malformed CLCC read is not an empty successful call list", () => {
   for (const result of [

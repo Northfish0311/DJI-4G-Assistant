@@ -8,7 +8,7 @@ const { parseVoiceNetwork } = require('../web/voice-network');
 const { parseVoiceIdentity, parseClcc, atAccepted, parseCallStatusResult } = require('../web/server');
 const source = fs.readFileSync(path.join(__dirname, '../web/server.js'), 'utf8');
 const enable = source.slice(source.indexOf("async function apiRouteCallImsEnable("), source.indexOf("async function apiRouteCallImsRestore("));
-async function runCase({ allowed = true, confirm = 'ENABLEIMS', firmware = 'QDC507GLEFM21', active = false, readback = 1 } = {}) {
+async function runCase({ allowed = true, confirm = 'ENABLEIMS', firmware = 'QDC507GLEFM21', active = false, activity = '+CPAS: 0', readback = 1 } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-setup-'));
   const commands = [];
   let reply;
@@ -19,7 +19,7 @@ async function runCase({ allowed = true, confirm = 'ENABLEIMS', firmware = 'QDC5
     enqueueSerial: async task => task(), portArg: () => 'COM5',
     runAtCommands: async (_port, items) => {
       commands.push(...items);
-      if (items.includes('ATI')) return { ok: true, stdout: 'Baiwang\nQDC507\nRevision: ' + firmware + '\n123456789012345\n' + (active ? '+CLCC: 2,0,0,0,0,"10086",129\n' : '') + '+QCFG: "ims",2,0\nOK\n' };
+      if (items.includes('ATI')) return { ok: true, stdout: 'Baiwang\nQDC507\nRevision: ' + firmware + '\n123456789012345\n' + (active ? '+CLCC: 2,0,0,0,0,"10086",129\n' : '') + activity + '\n+QCFG: "ims",2,0\nOK\n' };
       return { ok: true, stdout: items[0] === 'AT+QCFG="ims"' ? '+QCFG: "ims",' + readback + ',1\nOK\n' : '\nOK\n' };
     },
   });
@@ -44,7 +44,7 @@ test('IMS enable backs up the exact module and verifies before reboot', async ()
   assert.ok(!value.commands.some(command => /CGDCONT=|usbnet.*,/i.test(command)));
 });
 test('unknown firmware, an active call or mismatched IMS readback cannot reboot', async () => {
-  for (const options of [{ firmware: 'UNKNOWN' }, { active: true }, { readback: 2 }]) {
+  for (const options of [{ firmware: 'UNKNOWN' }, { active: true }, { activity: 'ERROR' }, { readback: 2 }]) {
     const value = await runCase(options);
     assert.equal(value.data.ok, false);
     assert.ok(!value.commands.includes('AT+CFUN=1,1'));

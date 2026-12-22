@@ -7,7 +7,7 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
@@ -41,8 +41,59 @@ jobs:
           path: |
             dist/DJI-4G-Assistant-*.exe
             dist/SHA256SUMS.txt
-      - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
+  publish:
+    needs: windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: DJI-4G-Assistant-Windows
+          path: dist
+      - name: Check whether signing is configured
+        id: signing
+        env:
+          SIGNING_KEY: ${{ secrets.MINISIGN_SECRET_KEY_B64 }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "No minisign key configured; publishing checksums only."
+          fi
+      - name: Install minisign
+        if: steps.signing.outputs.enabled == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+      - name: Sign and verify checksums
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          SIGNING_KEY: ${{ secrets.MINISIGN_SECRET_KEY_B64 }}
+        run: |
+          set -eu
+          test -f docs/minisign.pub
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$SIGNING_KEY" | base64 --decode > "$key"
+          minisign -S -s "$key" -m dist/SHA256SUMS.txt -x dist/SHA256SUMS.txt.minisig -t "DJI 4G Assistant $GITHUB_REF_NAME"
+          minisign -V -p docs/minisign.pub -m dist/SHA256SUMS.txt -x dist/SHA256SUMS.txt.minisig
+      - name: Publish GitHub release with signature
+        if: steps.signing.outputs.enabled == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body_path: docs/RELEASE-${{ github.ref_name }}.md
+          files: |
+            dist/DJI-4G-Assistant-*.exe
+            dist/SHA256SUMS.txt
+            dist/SHA256SUMS.txt.minisig
+      - name: Publish GitHub release without signature
+        if: steps.signing.outputs.enabled != 'true'
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true

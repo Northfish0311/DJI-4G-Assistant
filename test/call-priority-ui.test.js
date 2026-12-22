@@ -47,3 +47,15 @@ test("urgent actions do not release another operation's busy state", async () =>
   const ui = harness();await ui.context.runCallAction("dial");
   assert.equal(ui.requests.length, 0);
 });
+
+test("an idle-check rejection is shown with its own message, not the raw modem error", async () => {
+  for (const [code, key] of [["CALL_ACTIVE", "callBusyBeforeAction"], ["CALL_STATUS_UNAVAILABLE", "callIdleUnknown"]]) {
+    const feedback = [];
+    const ui = harness();
+    ui.state.busy = false;
+    ui.context.setCallFeedback = (message, tone) => feedback.push([message, tone]);
+    ui.context.fetch = async () => ({ok: false, status: 409, json: async () => ({ok: false, code})});
+    await ui.context.runCallAction("dial");
+    assert.deepEqual(feedback.at(-1), [key, "error"]);
+  }
+});

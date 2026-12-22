@@ -918,10 +918,11 @@ function hasVoiceSession(snapshot) {
 }
 
 function callIdleFailure(snapshot) {
-  if (!snapshot?.ok) return { ok: false, code: "CALL_STATUS_UNAVAILABLE", error: "Could not verify call state. No change was made." };
-  if (snapshot.calls.some((call) => call.state !== "disconnected") || (snapshot.activity !== null && snapshot.activity !== 0)) {
+  if (!snapshot?.ok || !Array.isArray(snapshot.calls)) return { ok: false, code: "CALL_STATUS_UNAVAILABLE", error: "Could not verify call state. No change was made." };
+  if (snapshot.calls.some((call) => call.state !== "disconnected") || (Number.isInteger(snapshot.activity) && snapshot.activity !== 0)) {
     return { ok: false, code: "CALL_ACTIVE", error: "Handle the current call before continuing. No change was made." };
   }
+  if (snapshot.activity !== 0) return { ok: false, code: "CALL_STATUS_UNAVAILABLE", error: "Could not verify call state. No change was made." };
   return null;
 }
 
@@ -1634,7 +1635,7 @@ async function apiRouteCallImsEnable(req, res, url) {
   }
   const result = await enqueueSerial(async () => {
     const portName = portArg(url);
-    const baseline = await runAtCommands(portName, ["ATI", "AT+CGSN", "AT+CLCC", 'AT+QCFG="ims"'], 30000);
+    const baseline = await runAtCommands(portName, ["ATI", "AT+CGSN", "AT+CLCC", "AT+CPAS", 'AT+QCFG="ims"'], 30000);
     const busy = callIdleFailure(parseCallStatusResult(baseline));
     if (busy) return busy;
     let identity;
@@ -1654,7 +1655,7 @@ async function apiRouteCallImsEnable(req, res, url) {
     const reboot = await runAtCommands(portName, ["AT+CFUN=1,1"], 15000);
     return { ok: true, backup: filename, rebootRequested: true, rebootAccepted: atAccepted(reboot), voiceNetwork: parseVoiceNetwork(readback.stdout) };
   });
-  sendJson(res, result.ok ? 200 : 502, result);
+  sendJson(res, result.ok ? 200 : ["CALL_ACTIVE", "CALL_STATUS_UNAVAILABLE"].includes(result.code) ? 409 : 502, result);
   return;
 }
 
@@ -1667,7 +1668,7 @@ async function apiRouteCallImsRestore(req, res, url) {
   }
   const result = await enqueueSerial(async () => {
     const portName = portArg(url);
-    const baseline = await runAtCommands(portName, ["ATI", "AT+CGSN", "AT+CLCC", 'AT+QCFG="ims"'], 30000);
+    const baseline = await runAtCommands(portName, ["ATI", "AT+CGSN", "AT+CLCC", "AT+CPAS", 'AT+QCFG="ims"'], 30000);
     const busy = callIdleFailure(parseCallStatusResult(baseline));
     if (busy) return busy;
     let identity;
@@ -1682,7 +1683,7 @@ async function apiRouteCallImsRestore(req, res, url) {
     const reboot = await runAtCommands(portName, ["AT+CFUN=1,1"], 15000);
     return { ok: true, backup: matched.filename, rebootRequested: true, rebootAccepted: atAccepted(reboot) };
   });
-  sendJson(res, result.ok ? 200 : 502, result);
+  sendJson(res, result.ok ? 200 : ["CALL_ACTIVE", "CALL_STATUS_UNAVAILABLE"].includes(result.code) ? 409 : 502, result);
   return;
 }
 
@@ -1702,7 +1703,7 @@ async function apiRouteVoiceUsbEnable(req, res, url) {
   // Identity, QADBKEY, the protected write, the readback and the reboot form one
   // transaction: an interleaved status poll could read a half-applied composition.
   const outcome = await enqueueSerial(async () => {
-    const baseline = await runAtCommands(portName, ["ATI", "AT+GMR", "AT+CGMM", "AT+CGSN", "AT+CLCC", "AT+QCFG=\"usbcfg\""], 45000);
+    const baseline = await runAtCommands(portName, ["ATI", "AT+GMR", "AT+CGMM", "AT+CGSN", "AT+CLCC", "AT+CPAS", "AT+QCFG=\"usbcfg\""], 45000);
     const busy = callIdleFailure(parseCallStatusResult(baseline));
     if (busy) return { status: 409, body: busy };
     if (!baseline.ok) {
@@ -1768,7 +1769,7 @@ async function apiRouteVoiceUsbRestore(req, res, url) {
   const portName = portArg(url);
   // Baseline, the restore write, its readback and the reboot stay in one session.
   const outcome = await enqueueSerial(async () => {
-    const baseline = await runAtCommands(portName, ["ATI", "AT+GMR", "AT+CGMM", "AT+CGSN", "AT+CLCC", "AT+QCFG=\"usbcfg\""], 45000);
+    const baseline = await runAtCommands(portName, ["ATI", "AT+GMR", "AT+CGMM", "AT+CGSN", "AT+CLCC", "AT+CPAS", "AT+QCFG=\"usbcfg\""], 45000);
     const busy = callIdleFailure(parseCallStatusResult(baseline));
     if (busy) return { status: 409, body: busy };
     let identity;

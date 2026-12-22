@@ -321,7 +321,9 @@ async function runCallAction(action) {
       if (data.voiceNetwork) renderVoiceNetwork(data.voiceNetwork);
       const detail = data.voiceNetwork?.diagnosis && data.voiceNetwork.diagnosis !== "VOICE_NETWORK_UNVERIFIED" ? voiceNetworkText(data.voiceNetwork)
         : data.voiceNetwork?.lastFailure ? t("voiceFailureReason", { reason: data.voiceNetwork.lastFailure }) : "";
-      setCallFeedback(detail || (res.status === 502 || /(^|\r?\n)(ERROR|NO CARRIER)(\r?\n|$)/i.test(raw) ? t("callRejected") : (data.error || t("callRequestFailed"))), "error");
+      const guardMessage = data.code === "CALL_ACTIVE" ? t("callBusyBeforeAction")
+        : data.code === "CALL_STATUS_UNAVAILABLE" ? t("callIdleUnknown") : "";
+      setCallFeedback(guardMessage || detail || (res.status === 502 || /(^|\r?\n)(ERROR|NO CARRIER)(\r?\n|$)/i.test(raw) ? t("callRejected") : (data.error || t("callRequestFailed"))), "error");
     }
   } catch (error) {
     setCallFeedback(t("callRequestFailed") + " " + (error.message || ""), "error");
