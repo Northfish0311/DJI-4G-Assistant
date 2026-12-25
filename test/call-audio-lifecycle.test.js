@@ -5,7 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { readAppSource } = require("./helpers/app-source");
 const source = readAppSource();
-const lifecycle = source.slice(source.indexOf("async function prepareLocalCallAudio()"), source.indexOf("function syncCallButtons()"));
+const lifecycle = source.slice(source.indexOf("async function prepareLocalCallAudio("), source.indexOf("function syncCallButtons()"));
 
 function fixture(options = {}) {
   const state = { cardEpoch: 1, voiceRuntimeEnabled: true, callCapabilityData: { ok: true, standardUsbAudio: true }, voiceRuntimeStatus: { runtime: { local: { downloaded: true }, prepared: false } }, callStatusData: { voiceCalls: [] } };
@@ -26,14 +26,16 @@ function fixture(options = {}) {
 
 test("prepares verified temporary voice drivers before local calls without changing USB or IMS", async () => {
   const f = fixture();
-  await vm.runInContext("prepareLocalCallAudio()", f.context);
+  await vm.runInContext('prepareLocalCallAudio("dial")', f.context);
   assert.equal(f.requests.length, 1);
-  assert.equal(f.requests[0].url, "/api/voice-runtime-prepare");
+  assert.equal(f.requests[0].url, "/api/voice-runtime-prepare?port=COM5");
+  assert.equal(JSON.parse(f.requests[0].request.body).purpose, "dial");
   assert.equal(f.requests[0].request.method, "POST");
   assert.equal(JSON.parse(f.requests[0].request.body).confirm, "PREPAREVOICE");
   assert.equal(f.state.voiceRuntimeStatus.runtime.prepared, true);
-  await vm.runInContext("prepareLocalCallAudio()", f.context);
-  assert.equal(f.requests.length, 1);
+  await vm.runInContext('prepareLocalCallAudio("answer")', f.context);
+  assert.equal(f.requests.length, 2, "even a cached preparation must be revalidated by the server");
+  assert.equal(JSON.parse(f.requests[1].request.body).purpose, "answer");
 });
 
 test("failed preparation or a card change cannot become a ready call route", async () => {
@@ -172,18 +174,38 @@ test("call-end diagnostics are read-only and display the exact modem code withou
   assert.equal(f.feedback[0][0], "callEndedReason0,25");
 });
 
+test("no modem cause, a failed read, and a stale SIM response stay distinct", async () => {
+  let rendered = 0;
+  const f = fixture({renderLastCallReport: () => { rendered++; }});
+  const first = {}, second = {}, stale = {};
+  f.context.fetchJson = async () => ({ok:true,voiceNetwork:{lastFailure:""}});
+  await f.context.inspectEndedCall(first);
+  assert.deepEqual(first,{reason:""});
+  f.context.fetchJson = async () => ({ok:false});
+  await f.context.inspectEndedCall(second);
+  assert.deepEqual(second,{readFailed:true});
+  f.context.fetchJson = async () => {
+    f.state.cardEpoch++;
+    return {ok:true,voiceNetwork:{lastFailure:"5,36"}};
+  };
+  await f.context.inspectEndedCall(stale);
+  assert.deepEqual(stale,{});
+  assert.equal(rendered,2);
+});
+
 function audioFixture(endDuringRoute = false) {
-  const bridgeSource = source.slice(source.indexOf("function stopStream(stream)"), source.indexOf("async function prepareLocalCallAudio()"));
+  const bridgeSource = source.slice(source.indexOf("function stopStream(stream)"), source.indexOf("async function prepareLocalCallAudio("));
   const state = { cardEpoch: 1, callStatusData: { voiceCalls: [{ id: 5, direction: "outgoing", state: "active" }] }, callCapabilityData: { standardUsbAudio: true }, voiceRuntimeStatus: { runtime: { local: { downloaded: true } } } };
   const streams = [], sinks = [], writes = [], captures = [];
-  const elements = new Map([["#callMicrophoneSelect", { value: "headset-mic" }], ["#callSpeakerSelect", { value: "headset-output" }], ["#audioBridgeState", {}]]);
+  const elements = new Map([["#callMicrophoneSelect", { value: "headset-mic" }], ["#callSpeakerSelect", { value: "headset-output" }], ["#audioBridgeState", {}],
+    ["#audioSignals", {hidden:true}], ["#micSignalValue",{dataset:{}}], ["#modemSignalValue",{dataset:{}}]]);
   const devices = [
     { kind: "audioinput", deviceId: "module-in", label: "AC Interface" },
     { kind: "audiooutput", deviceId: "module-out", label: "AC Interface" },
     { kind: "audioinput", deviceId: "headset-mic", label: "Headset Microphone" },
     { kind: "audiooutput", deviceId: "headset-output", label: "Headphones" },
   ];
-  const context = vm.createContext({ state, localAudioBridgeHost: true, AbortSignal, setTimeout, portInput: { value: "COM5" },
+  const context = vm.createContext({ state, localAudioBridgeHost: true, AbortSignal, setTimeout, clearInterval, portInput: { value: "COM5" },
     navigator: { mediaDevices: { enumerateDevices: async () => devices, getUserMedia: async (request) => {
       captures.push(request);
       const stream = { stopped: false, getTracks: () => [{ stop: () => { stream.stopped = true; } }] };
@@ -197,8 +219,79 @@ function audioFixture(endDuringRoute = false) {
     fetch: async (url) => { writes.push(url); if (endDuringRoute && url.startsWith("/api/voice-route-start")) state.callStatusData.voiceCalls = []; return { ok: true, json: async () => ({ ok: true }) }; },
   });
   vm.runInContext(bridgeSource, context);
-  return { state, streams, sinks, writes, captures, context, devices };
+  return { state, streams, sinks, writes, captures, context, devices, elements };
 }
+
+test("an active Windows bridge does not also open a browser microphone, and process loss tears it down", async () => {
+  const f=audioFixture();
+  f.state.windowsVoiceEnabled = true;
+  let tick, stopped, ready=true;
+  f.context.setInterval=fn=>{tick=fn;return 1;};
+  f.context.clearInterval=()=>{};
+  f.context.windowsVoice={
+    start:async request=>{
+      assert.equal(request.devices.Mic,"Headset Microphone");
+      assert.equal(request.devices.Speaker,"Headphones");
+      assert.equal(request.devices.ModemIn,"AC Interface");
+      assert.equal(request.port,"COM5");
+      assert.equal(request.callId,5);
+      return {ok:true};
+    },
+    levels: async ()=>({ok:ready,levels:[400,0,160,160,0,0]}),
+    stop:async id=>{stopped=id;},
+  };
+  assert.equal(await f.context.startAudioBridge(),true);
+  assert.equal(f.captures.length,0);
+  assert.equal(f.state.audioBridge.native,true);
+  await tick();
+  assert.equal(f.elements.get("#micSignalValue").textContent,"audioSignal");
+  assert.equal(f.elements.get("#modemSignalValue").textContent,"audioQuiet");
+  ready=false;
+  await tick();
+  assert.equal(stopped,1);
+  assert.equal(f.state.audioBridge,null);
+  assert.equal(f.elements.get("#audioSignals").hidden,true);
+  assert.deepEqual(f.writes,["/api/voice-route-start?port=COM5","/api/voice-route-stop"]);
+});
+
+test("native failure falls back only with explicit permission after shutdown", async () => {
+  for(const fallback of [true,false]) {
+    const f=audioFixture();
+    f.state.windowsVoiceEnabled=true;
+    f.context.windowsVoice={start:async()=>({ok:false,fallback}),stop:async()=>{}};
+    assert.equal(await f.context.startAudioBridge(),fallback);
+    assert.equal(f.captures.length,fallback?2:0);
+    f.context.stopAudioBridge();
+  }
+});
+
+test("ending during native initialization cancels the session and never falls back", async () => {
+  const f=audioFixture();
+  f.state.windowsVoiceEnabled=true;
+  let stopped;
+  f.context.windowsVoice={
+    start:async()=>{f.context.stopAudioBridge();return {ok:false,fallback:true};},
+    stop:async id=>{stopped=id;},
+  };
+  assert.equal(await f.context.startAudioBridge(),false);
+  assert.equal(stopped,1);
+  assert.equal(f.captures.length,0);
+});
+
+test("an unrelated console tab cannot stop an existing module audio route on close", () => {
+  const init=fs.readFileSync(path.join(__dirname,"../web/public/init.js"),"utf8");
+  const part=init.slice(init.indexOf('window.addEventListener("beforeunload"'));
+  for(const owns of [true,false]){
+    let handler,stops=0;
+    vm.runInNewContext(part.slice(0,part.indexOf("});")+3),{
+      window:{addEventListener:(_,fn)=>{handler=fn;}},
+      state:{audioBridge:owns?{moduleRouteStarted:true}:null},
+      stopAudioBridge(){},stopModuleVoiceRoute(){stops++;},
+    });
+    handler();
+    assert.equal(stops,owns?1:0);
+  }
+});
 
 test("voice output targets the selected headphones and microphone targets only the module speaker", async () => {
   const f = audioFixture();

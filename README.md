@@ -1,10 +1,10 @@
 # DJI 4G Assistant（大疆 4G 助手）
 
-DJI 4G Assistant 是第一代大疆 4G 模块及部分兼容 USB LTE 模块的 Windows 管理软件，可查看网络状态、收发短信和管理 eSIM。以下是正式版 **2.0.3** 的使用方法；开发者可另看 [Tauri 实验版说明](lab/tauri/README.md)。
+DJI 4G Assistant 是第一代大疆 4G 模块及部分兼容 USB LTE 模块的 Windows 管理软件，可查看网络状态、收发短信和管理 eSIM。以下是正式版 **2.0.4** 的使用方法；开发者可另看 [Tauri 实验版说明](lab/tauri/README.md)。
 
 ## Windows 快速开始
 
-1. **下载软件。** 大多数人选[安装版（Windows 64 位）](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.0.3/DJI-4G-Assistant-Setup-2.0.3-x64.exe)，双击安装后，从开始菜单打开 **DJI 4G Assistant**。不想安装就选[免安装版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.0.3/DJI-4G-Assistant-Portable-2.0.3-x64.exe)，双击即可。两个版本功能相同，只选一个；升级前先退出旧版。
+1. **下载软件。** 大多数人选[安装版（Windows 64 位）](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.0.4/DJI-4G-Assistant-Setup-2.0.4-x64.exe)，双击安装后，从开始菜单打开 **DJI 4G Assistant**。不想安装就选[免安装版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.0.4/DJI-4G-Assistant-Portable-2.0.4-x64.exe)，双击即可。两个版本功能相同，只选一个；升级前先退出旧版。
 2. **插入模块。** 装好 SIM 卡或 eSIM 转接卡，把模块插到电脑的 USB 口。助手会自动查找设备，不用输入网址、COM 号，也不用装 Node.js。
 3. **打开你要用的页面。** 看来信点 **短信**，管理套餐点 **eSIM**，选择电脑是否使用卡流量点 **网络**。如果模块能上网、助手却找不到短信串口，先看 [Windows 驱动说明](docs/Windows驱动说明.md)。
 
@@ -17,7 +17,7 @@ DJI 4G Assistant 是第一代大疆 4G 模块及部分兼容 USB LTE 模块的 W
 | 只用模块收短信，不让电脑走这张卡上网 | **禁止大疆流量** | 电脑不会改走这张大疆网卡 | **允许大疆流量** |
 | 平时用 Wi-Fi，断线时可以用卡上网 | **优先使用 Wi-Fi** | 电脑仍可能使用卡流量 | **恢复原优先级** |
 
-禁止流量只停用模块的 USB 网卡，不修改 SIM、APN 或独立短信串口。**模块自带的 USB 管理网页也会暂时打不开**，这不等于卡坏了。新版桌面助手在停用或恢复后会只读检查短信控制口，也可在网络页手动重查；检查只发送 `AT+CPMS?`，不读取或删除短信正文。串口应答不代表运营商的新短信已送达；要确认收信，请实际发送一条测试短信，再到短信页刷新查看。手机浏览器不能操作这两个系统设置。[详细中文使用说明](docs/使用说明.md) · [2.0.3 更新说明](docs/RELEASE-v2.0.3.md)
+禁止流量只停用模块的 USB 网卡，不修改 SIM、APN 或独立短信串口。**模块自带的 USB 管理网页也会暂时打不开**，这不等于卡坏了。新版桌面助手在停用或恢复后会只读检查短信控制口，也可在网络页手动重查；检查只发送 `AT+CPMS?`，不读取或删除短信正文。串口应答不代表运营商的新短信已送达；要确认收信，请实际发送一条测试短信，再到短信页刷新查看。手机浏览器不能操作这两个系统设置。[详细中文使用说明](docs/使用说明.md) · [2.0.4 更新说明](docs/RELEASE-v2.0.4.md)
 
 ## 手机和平板
 
@@ -186,7 +186,18 @@ ESTK SE0/SE1 的协议标识来自 [ESTK 官方 OpenEUICC 厂商定义](https://
 
 普通实体 SIM 通常没有可管理的 EID。没有发现 eSIM 空间不影响网络、短信和电话入口；若插的是 eSIM 卡但入口未知，软件如实显示暂不支持，不猜测或切换私有空间。
 
-通话结束时，软件只读查询 `AT+CEER` 与 IMS/LTE 状态，显示模块实际原因码，不把所有中断都当成“SIM 不支持”。有振铃、显示已接通和实际稳定双向声音是三个不同的验证阶段。自动声音只针对你在 Windows 本页发起或接听的通话；远程手机/平板不会因此承载 Windows USB 通话声音。
+**想试 Windows 原生声音？** 在桌面版“电话”页勾选“Windows 原生声音（实验）”，下次在本机接通电话时生效。安装版和免安装版都内置 Go/WASAPI 引擎，不需要另装 Go 或 Node.js。默认仍使用原有声音方式。原生程序正常退出并确认启动失败时可回退，通话中断不会自动重拨。建议先用耳机；原生模式没有浏览器的回声消除。如果不适合你的设备，通话结束后取消勾选即可。手机和平板上的网页没有此开关。
+
+**能上网，为什么电话显示“语音待确认”？** LTE 数据和语音服务不是一回事。先在“电话 → 通话设置”里刷新状态。若显示 IMS 已启用，但 VoLTE 未就绪或 IMS 连接未激活，不要反复开启 IMS 或下载语音文件。请核实套餐是否支持当前位置的语音和漫游通话。没有读到连接状态不等于未激活。
+
+开启“自动接入声音”后，Windows 本机拨打或接听前会检查临时语音环境，接通时再核对一次。模块重启或校准失效后会按需重新准备，不会自动改写 IMS、USB 模式或重启模块。若准备期间检测到换卡或切换串口，请确认设备后重新操作。
+
+**接通几秒就断，怎么查看？** 看电话页的“上次通话”：
+
+- “接通约几秒”按助手观察到的通话状态估算，不是运营商计费时长。“未观察到接通”也可能是通话短于两次状态查询的间隔。
+- “麦克风”是本机采集的信号，“模块传入”是模块送到电脑的信号。检测到声音不表示对方一定听到了。没有采样时显示不可用，不判为静音。摘要不录音，换卡后清空。
+- “模块原因码”来自结束后只读查询的 `AT+CEER`。模块没有明确原因时，不能判断是哪一方挂断。手机或平板远程操作不会把 Windows 上的通话声音传到手机。
+- 展开“通话时间线”，按相对时间查看模块状态、本机声音建立和声音变化。只有声音故障之后发起的新查询仍确认通话中，才提示声音先出问题。短暂静音不等于断线。
 
 ## 原始模块与风险
 
@@ -216,11 +227,12 @@ ESTK SE0/SE1 的协议标识来自 [ESTK 官方 OpenEUICC 厂商定义](https://
 
 ## 从源码运行和构建
 
-只有开发者需要安装 [Node.js LTS](https://nodejs.org/)。
+只有从源码构建的开发者需要安装 [Node.js LTS](https://nodejs.org/) 和 [Go 1.26 或更高版本](https://go.dev/dl/)。Windows x64 构建会先测试、编译原生语音助手，不依赖 C 编译器。
 
 ```powershell
 npm install
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\install-lpac.ps1
+npm run build:helpers
 npm test
 npm run desktop
 npm run build
@@ -229,6 +241,8 @@ npm run build
 推送 `v*` 标签后，GitHub Actions 会自动构建 Windows 安装版、免安装版和 SHA256 校验文件。iOS 工作流仅构建实验性远程客户端，构建成功不表示支持模块直插。开发者测试见 [iOS 状态与实验性远程客户端](docs/iOS安装说明.md)。
 
 ## English
+
+Windows x64 releases bundle the optional Go/WASAPI audio engine. Enable **Windows native audio (experimental)** in Calls on the desktop. The browser path remains the default. The call timeline shows observed events, not proof of network failure or delivery of audio to the remote phone.
 
 DJI 4G Assistant is the single maintained all-in-one Windows desktop app for compatible DJI Cellular Dongle, Baiwang/QDC507, and Quectel USB LTE devices. Download an installer or portable EXE from [Releases](https://github.com/Northfish0311/DJI-4G-Assistant/releases), plug in the device, and open the app. It detects the AT port and reads the basic device state automatically; **Auto Scan** is only needed when you want to run the checks again.
 

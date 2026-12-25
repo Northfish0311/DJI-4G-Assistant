@@ -341,6 +341,7 @@
                 <span id="callDirectionLabel" data-i18n="noActiveCall">No active voice call</span>
               </div>
               <p id="callAvailability" class="call-availability" role="status"></p>
+              <p id="callNetworkWarning" class="call-network-warning" hidden></p>
               <div class="call-next-step" id="callNextStep"><p id="callNextDescription"></p><button id="callNextBtn" class="secondary"></button></div>
               <div class="call-identity">
                 <span class="call-avatar" aria-hidden="true">4G</span>
@@ -356,6 +357,14 @@
                 <button id="sendDtmfBtn" class="secondary" data-call-action data-i18n="sendDtmf">Send DTMF</button>
               </div>
               <label class="call-audio-preference"><input id="automaticCallAudioInput" type="checkbox" checked><span data-i18n="automaticCallAudio">Connect audio automatically</span></label>
+              <label class="call-audio-preference" id="windowsVoiceOption" hidden><input id="windowsVoiceInput" type="checkbox"><span data-i18n="windowsVoice">Windows native audio (experimental)</span></label>
+              <section class="call-report" id="lastCallReport" hidden aria-live="polite">
+                <div><strong data-i18n="callLastReport">Last call</strong><span id="lastCallDuration"></span></div>
+                <span id="lastCallAudio"></span>
+                <span id="lastCallReason"></span>
+                <strong id="lastCallOrder"></strong>
+                <details id="voiceTrace"><summary data-i18n="voiceTimeline">Call timeline</summary><div id="voiceTraceRows"></div></details>
+              </section>
               <div class="call-audio-actions">
                 <div class="audio-device-grid">
                   <label><span data-i18n="callMicrophone">Microphone</span><select id="callMicrophoneSelect"></select></label>

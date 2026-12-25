@@ -12,6 +12,9 @@ async function smoke() {
   const expected = process.env.PACKAGE_EXPECTED_VERSION;
   const smsReader = spawnSync(path.join(resources, "tools", "sms-reader", "SmsReader.exe"), ["--probe"], {encoding:"utf8", timeout:5000, windowsHide:true});
   assert.equal(smsReader.stdout?.trim(), "sms-reader-v1", "Bundled C# reader must run without touching a COM port");
+  const voice = spawnSync(path.join(resources, "tools", "voice", "VoiceBridge.exe"), ["--version"], {encoding:"utf8", timeout:5000, windowsHide:true});
+  assert.equal(voice.status, 0, "Bundled voice engine must start without Go installed");
+  assert.equal(voice.stdout.trim(), "DJI-WASAPI/1", "Unexpected voice engine version");
   assert.equal(require(path.join(app, "package.json")).version, expected);
   const usb = require(path.join(app, "node_modules", "usb"));
   assert.equal(typeof usb.getDeviceList, "function", "The packaged USB native addon must load without external dependencies");

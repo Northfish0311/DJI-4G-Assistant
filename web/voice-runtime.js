@@ -295,6 +295,7 @@ class VoiceRuntimeManager {
     this.directory = path.join(dataRoot, "voice-runtime", RUNTIME_VERSION);
     this.withAdb = options.withAdb || withAdb;
     this.prepared = false;
+    this.preparedBootId = null;
     this.routeActive = false;
     this.downloadProgress = { phase: "idle", receivedBytes: 0, totalBytes: RUNTIME_FILES.reduce((sum, item) => sum + item.size, 0) };
     this.downloadTask = null;
@@ -331,18 +332,43 @@ class VoiceRuntimeManager {
     return this.downloadTask;
   }
 
+  async checkPreparation(adb) {
+    // Keep boot identity private. Older kernels may not expose it, so always
+    // verify the live sound nodes, helper and calibration process as well.
+    const check = await adb.shellChecked(
+      "test \"$(id -u)\" = 0 && test \"$(uname -r)\" = " + RUNTIME_KERNEL + " && " +
+      soundDeviceCheck() + " && test -c /dev/ttyGS0 && test -p /run/voc_svr && test -p /run/alsaucm_test && (" +
+      ownedProcessCheck(CALIBRATION_PID, "/usr/bin/alsaucm_test", "") + ") && " +
+      "grep -q 'ACDB -> Sent VocProc Cal!' " + CALIBRATION_LOG + " && test -x " + HELPER +
+      " && (cat /proc/sys/kernel/random/boot_id 2>/dev/null || :)",
+      8000,
+    );
+    return { ready: check.status === 0, bootId: check.output.trim() || null };
+  }
+
+  async canReusePrepared(adb) {
+    if (!this.prepared) return false;
+    this.prepared = false;
+    const { ready, bootId } = adb ? await this.checkPreparation(adb) : await this.withAdb(device => this.checkPreparation(device));
+    if (!ready || (this.preparedBootId && this.preparedBootId !== bootId)) {
+      this.routeActive = false;
+      this.preparedBootId = null;
+      return false;
+    }
+    this.preparedBootId = bootId;
+    this.prepared = true;
+    return true;
+  }
+
   async probe() {
     return this.withAdb(async (adb) => {
       const uid = await adb.shellChecked("id -u", 8000);
       const kernel = await adb.shellChecked("uname -r", 8000);
       const root = uid.status === 0 && uid.output.trim() === "0";
       const kernelCompatible = kernel.status === 0 && kernel.output.trim() === RUNTIME_KERNEL;
-      const ready = root && kernelCompatible && (await adb.shellChecked(
-        soundDeviceCheck() + " && test -c /dev/ttyGS0 && test -p /run/voc_svr && test -p /run/alsaucm_test && (" +
-        ownedProcessCheck(CALIBRATION_PID, "/usr/bin/alsaucm_test", "") + ") && " +
-        "grep -q 'ACDB -> Sent VocProc Cal!' " + CALIBRATION_LOG,
-        8000,
-      )).status === 0;
+      const preparation = root && kernelCompatible ? await this.checkPreparation(adb) : null;
+      const ready = preparation?.ready === true;
+      this.preparedBootId = ready ? preparation.bootId : null;
       const routeActive = ready && await this.routeReady(adb);
       return {
         ok: root && kernel.status === 0,
@@ -356,6 +382,8 @@ class VoiceRuntimeManager {
   }
 
   async prepare() {
+    this.prepared = false;
+    this.preparedBootId = null;
     await verifyRuntime(this.directory);
     return this.withAdb(async (adb) => {
       const uid = await adb.shellChecked("id -u", 8000);
@@ -392,6 +420,9 @@ class VoiceRuntimeManager {
       await this.ensureCalibration(adb);
       shellOk(await adb.shellChecked("test -c /dev/ttyGS0 && test -p /run/voc_svr", 8000), "The module lacks ttyGS0 or voc_svr");
       shellOk(await adb.shellChecked(HELPER + " --check", 15000), "The module voice helper self-check failed");
+      const check = await this.checkPreparation(adb);
+      if (!check.ready) throw new Error("Voice devices or calibration disappeared during preparation.");
+      this.preparedBootId = check.bootId;
       this.prepared = true;
       return { ok: true, prepared: true, kernel: RUNTIME_KERNEL, version: RUNTIME_VERSION };
     });
@@ -459,13 +490,23 @@ class VoiceRuntimeManager {
   }
 
   async startRoute() {
-    if (!this.prepared) await this.prepare();
-    if (await this.withAdb(async adb => {
+    const recover = async adb => {
       const recovered = await this.recoverOwnedRoute(adb);
       if (await this.routeReady(adb)) return true;
       if (recovered) await this.stopRouteWithAdb(adb);
       return false;
-    })) {
+    };
+    // USB can reconnect between dialing and answering. Use the same ADB
+    // connection for the warm check and recovery, never retry a live launch.
+    let active = false;
+    if (this.prepared) {
+      active = await this.withAdb(async adb => await this.canReusePrepared(adb) && recover(adb));
+    }
+    if (!this.prepared) {
+      await this.prepare();
+      active = await this.withAdb(recover);
+    }
+    if (active) {
       this.routeActive = true;
       return { ok: true, active: true, reused: true };
     }

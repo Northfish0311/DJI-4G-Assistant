@@ -13,10 +13,13 @@ test("two signal monitors distinguish speech from silence and release both taps 
     resume(){return Promise.resolve();} close(){closed++;return Promise.resolve();}
   }
   const c=vm.createContext({document, AudioContext:FakeContext,t:key=>key,setInterval:f=>{next=f;return 1;},clearInterval:()=>{cleared++;}});
-  vm.runInContext(source.slice(source.indexOf("function observeAudioSignals("),source.indexOf("async function prepareLocalCallAudio()")),c);
-  const mic={active:true}, stop=c.observeAudioSignals(mic,{active:true});
+  vm.runInContext(source.slice(source.indexOf("function observeAudioSignals("),source.indexOf("async function prepareLocalCallAudio(")),c);
+  const evidence={signals:[null,null],signal(i,on){this.signals[i] ||= on;}};
+  const mic={active:true}, stop=c.observeAudioSignals(mic,{active:true},evidence);
+  assert.deepEqual(evidence.signals,[true,false]);
   assert.equal(els.get("#micSignalValue").textContent,"audioSignal");assert.equal(els.get("#modemSignalValue").textContent,"audioQuiet");
   mic.active=false;next();assert.equal(els.get("#micSignalValue").textContent,"meterUnavailable");
+  assert.deepEqual(evidence.signals,[true,false]);
   stop();assert.deepEqual([disconnected,closed,cleared],[4,1,1]);assert.equal(els.get("#audioSignals").hidden,true);
 });
 test("default IPv4 label does not guess when no route, read failure or equal priorities occur", () => {

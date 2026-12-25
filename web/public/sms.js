@@ -384,13 +384,17 @@ function renderConnectionState() {
 function renderCallGuidance() {
   const call = state.callStatusData?.voiceCalls?.[0];
   const hasDevice = Boolean(state.atPort) && state.cardReady !== false;
+  const warning = hasDevice && state.voiceNetwork?.diagnosis && state.voiceNetwork.diagnosis !== "VOICE_NETWORK_UNVERIFIED";
+  const note = document.querySelector("#callNetworkWarning");
+  note.hidden = !warning;
+  note.textContent = warning ? voiceNetworkText(state.voiceNetwork) : "";
   let key = !hasDevice ? "callConnectFirst" : !state.callActionsEnabled ? "callControlsLocked" : !state.callStatusData ? "callChecking" : call ? "callInProgressHint" : "callReadyFeedback";
   if (hasDevice && state.callStatusReadError) key = "callReadFailed";
   if (hasDevice && state.callStatusData?.callStateUncertain) key = "callStatePending";
   const availability = document.querySelector("#callAvailability");
   availability.textContent = t(key);
-  availability.hidden = nativeCompanion && key === "callReadyFeedback";
-  if (!call) document.querySelector("#callStateLabel").textContent = t(!hasDevice ? "cardNotConnected" : !state.callActionsEnabled ? "callReadOnly" : !state.callStatusData || state.callStatusData.callStateUncertain ? "callChecking" : "callIdle");
+  availability.hidden = (nativeCompanion || Boolean(warning)) && key === "callReadyFeedback";
+  if (!call) document.querySelector("#callStateLabel").textContent = t(!hasDevice ? "cardNotConnected" : !state.callActionsEnabled ? "callReadOnly" : !state.callStatusData || state.callStatusData.callStateUncertain ? "callChecking" : warning ? "voiceServicePending" : "callIdle");
   if (!call && state.callStatusReadError && !state.callStatusData?.callStateUncertain) document.querySelector("#callStateLabel").textContent = t("callStatusUncertain");
   document.querySelector(".call-inline-control").hidden = state.callStatusData?.callStateUncertain || !call || !["active", "held"].includes(call.state);
   document.querySelector(".call-primary-actions").hidden = !call && !state.callStatusData?.callStateUncertain;

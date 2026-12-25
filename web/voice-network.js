@@ -8,14 +8,17 @@ function parseVoiceNetwork(text) {
     return match ? Number(match[1]) : null;
   };
   const contexts = [...value.matchAll(/\+CGDCONT:\s*(\d+)\s*,\s*"[^"]*"\s*,\s*"ims"/gi)].map(match => Number(match[1]));
-  const active = [...value.matchAll(/\+CGACT:\s*(\d+)\s*,\s*1\b/g)].map(match => Number(match[1]));
-  const cause = value.match(/\+CEER:\s*([^\r\n]+)/i)?.[1]?.trim() || "";
+  const bearers = new Map([...value.matchAll(/\+CGACT:\s*(\d+)\s*,\s*([01])\b/gi)]
+    .map(match => [Number(match[1]), match[2] === "1"]));
+  const cause = value.match(/\+CEER:[ \t]*([^\r\n]+)/i)?.[1]?.trim() || "";
   const imsMode = ims ? Number(ims[1]) : null;
   const volteEnabled = ims ? ims[2] === "1" : null;
   const lteRegistration = registration("CEREG");
   const csRegistration = registration("CREG");
   const lteRegistered = lteRegistration === null ? null : [1, 5].includes(lteRegistration);
-  const imsBearerActive = contexts.length ? contexts.some(id => active.includes(id)) : null;
+  // A partial CGACT response (or a failed query) is not an inactive bearer.
+  const imsBearerActive = contexts.some(id => bearers.get(id) === true) ? true
+    : contexts.length && contexts.every(id => bearers.get(id) === false) ? false : null;
   // QCFG reports configuration/capability, not proof of IMS registration.
   const diagnosis = imsMode === 2 ? "IMS_DISABLED"
     : lteRegistered === false ? "LTE_NOT_REGISTERED"

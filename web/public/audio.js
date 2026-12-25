@@ -80,7 +80,12 @@ function stopModuleVoiceRoute(keepalive = false) {
 
 function stopAudioBridge(messageKey = "audioNotConnected", notifyServer = true) {
   state.audioStartGeneration = (state.audioStartGeneration || 0) + 1;
+  if (state.nativeStarting != null) {
+    globalThis.windowsVoice?.stop(state.nativeStarting).catch(() => {});
+    state.nativeStarting = null;
+  }
   const bridge = state.audioBridge;
+  if (bridge && state.callEvidence) state.callEvidence.mark("traceAudioStop");
   bridge?.stopSignals?.();
   stopStream(bridge?.moduleDownlink);
   stopStream(bridge?.microphoneStream);
@@ -125,6 +130,61 @@ async function waitForModuleAudioDevices(checkCurrent) {
   throw new Error(t("audioEndpointMissing"));
 }
 
+function audioDeviceLost(bridge, evidence) {
+  if (state.audioBridge !== bridge || state.callEvidence !== evidence) return;
+  if (evidence) {
+    evidence.fault();
+    evidence.audio = "audioRouteFailed";
+  }
+  stopAudioBridge("audioBridgeUnavailable");
+  setCallFeedback(t("traceAudioFault"), "error");
+}
+
+function watchNativeAudio(id, bridge, evidence) {
+  const panel = document.querySelector("#audioSignals");
+  const labels = ["#micSignalValue","#modemSignalValue"].map(key => document.querySelector(key));
+  panel.hidden = false;
+  let pending = false;
+  let lastCounts = [0,0];
+  const startedAt = Date.now();
+  const poll = async () => {
+    if (pending || state.audioBridge !== bridge) return;
+    pending = true;
+    try {
+      // Stop the local microphone on prolonged AT loss. A single slow poll
+      // is not a disconnect, and this does not issue a hangup command.
+      if (Date.now() - Math.max(startedAt, evidence?.lastConfirmedAt || 0) > 12000) {
+        return audioDeviceLost(bridge, evidence);
+      }
+      const result = await globalThis.windowsVoice.levels(id);
+      if (state.audioBridge !== bridge) return;
+      if (!result.ok) return audioDeviceLost(bridge,evidence);
+      if (!result.levels) return;
+      const levels = result.levels;
+      labels.forEach((label,i) => {
+        const sampled = levels[i+2] > lastCounts[i];
+        const signal = levels[i] > 131;
+        if (sampled) evidence?.signal(i,signal);
+        label.dataset.signal = !sampled ? "meterUnavailable" : signal ? "audioSignal" : "audioQuiet";
+        label.textContent = t(label.dataset.signal);
+      });
+      lastCounts = levels.slice(2,4);
+      if (evidence && !evidence.overflow && (levels[4] || levels[5])) {
+        evidence.overflow = true;
+        evidence.mark("traceOverflow");
+      }
+    } catch { audioDeviceLost(bridge, evidence); }
+    finally { pending = false; }
+  };
+  for (const label of labels) label.textContent = "--";
+  const timer = setInterval(poll, 300);
+  return () => {
+    clearInterval(timer);
+    panel.hidden = true;
+    globalThis.windowsVoice.stop(id).catch(() => {});
+  };
+}
+
 async function startAudioBridge() {
   if (state.audioBridgeStarting || state.audioBridge) return Boolean(state.audioBridge);
   const call = state.callStatusData?.voiceCalls?.[0] || null;
@@ -143,9 +203,14 @@ async function startAudioBridge() {
   }
 
   state.audioBridgeStarting = true;
+  const evidence = state.callEvidence;
+  if (evidence) {
+    evidence.audio = "callAudioConnecting";
+    evidence.mark("traceAudioStart");
+  }
   const generation = state.audioStartGeneration = (state.audioStartGeneration || 0) + 1;
   const epoch = state.cardEpoch;
-  const current = () => generation === state.audioStartGeneration && epoch === state.cardEpoch &&
+  const current = () => generation === state.audioStartGeneration && epoch === state.cardEpoch && state.callEvidence === evidence &&
     state.callStatusData?.voiceCalls?.some(item => item.id === call.id && item.direction === call.direction && ["active", "held"].includes(item.state));
   const checkCurrent = () => { if (!current()) throw new Error(t("hangupAccepted")); };
   syncCallButtons();
@@ -169,8 +234,35 @@ async function startAudioBridge() {
     if (!routeResponse.ok || routeData.ok === false) throw new Error(routeData.error || t("audioRouteFailed"));
     moduleRouteStarted = true;
     checkCurrent();
+    evidence?.mark("traceRoute");
 
     const { devices, moduleInput, moduleOutput } = await waitForModuleAudioDevices(checkCurrent);
+    checkCurrent();
+    if (state.windowsVoiceEnabled && globalThis.windowsVoice && call.state === "active") {
+      const {systemInputs,systemOutputs} = renderAudioDeviceOptions(devices);
+      const mic = physicalSystemAudioDevice(systemInputs, "audioinput", document.querySelector("#callMicrophoneSelect").value);
+      const speaker = physicalSystemAudioDevice(systemOutputs, "audiooutput", document.querySelector("#callSpeakerSelect").value);
+      if (!mic || !speaker) throw new Error(t("audioEndpointMissing"));
+      state.nativeStarting = generation;
+      const native = await globalThis.windowsVoice.start({
+        id:generation, port:portInput.value.trim(), callId:call.id, direction:call.direction,
+        devices:{Mic:mic.label,Speaker:speaker.label,ModemIn:moduleInput.label,ModemOut:moduleOutput.label},
+      });
+      checkCurrent();
+      if (native.ok) {
+        const bridge = {moduleRouteStarted, native:true};
+        bridge.stopSignals = watchNativeAudio(generation, bridge, evidence);
+        state.audioBridge = bridge;
+        state.nativeStarting = null;
+        if (evidence) {evidence.audio = "audioBridgeActive"; evidence.mark("traceNative");}
+        document.querySelector("#audioBridgeState").textContent = t("traceNative");
+        return true;
+      }
+      if (!native.fallback) throw new Error(t("audioRouteFailed"));
+      state.nativeStarting = null;
+      evidence?.mark("traceFallback");
+      append(t("audioBridge"), t("traceFallback"));
+    }
     microphoneStream = await openChosenMicrophone(devices);
     checkCurrent();
     const { systemOutputs } = renderAudioDeviceOptions(devices);
@@ -205,10 +297,20 @@ async function startAudioBridge() {
     checkCurrent();
 
     state.audioBridge = { moduleDownlink, microphoneStream, downlinkAudio, uplinkAudio, moduleRouteStarted };
-    state.audioBridge.stopSignals = observeAudioSignals(microphoneStream, moduleDownlink);
+    if (evidence) {evidence.audio = "audioBridgeActive"; evidence.mark("traceBrowser");}
+    const bridge = state.audioBridge;
+    for (const stream of [microphoneStream,moduleDownlink]) {
+      for (const track of stream.getTracks()) track.addEventListener?.("ended", () => audioDeviceLost(bridge,evidence), {once:true});
+    }
+    state.audioBridge.stopSignals = observeAudioSignals(microphoneStream, moduleDownlink, evidence);
     document.querySelector("#audioBridgeState").textContent = t("audioBridgeActive");
     return true;
   } catch (error) {
+    if (current()) evidence?.fault();
+    if (state.nativeStarting === generation) {
+      state.nativeStarting = null;
+      await globalThis.windowsVoice.stop(generation).catch(() => {});
+    }
     stopStream(moduleDownlink);
     stopStream(microphoneStream);
     stopAudioElement(downlinkAudio);
@@ -217,6 +319,7 @@ async function startAudioBridge() {
     document.querySelector("#audioBridgeState").textContent = t("audioBridgeUnavailable");
     const messageKey = ["NotAllowedError", "SecurityError"].includes(error.name) ? "audioPermissionFailed"
       : ["NotFoundError", "OverconstrainedError"].includes(error.name) ? "audioEndpointMissing" : "audioRouteFailed";
+    if (evidence && current()) evidence.audio = messageKey;
     append(t("audioBridge"), t(messageKey) + " " + (error.message || ""));
     if (current()) setCallFeedback(t(messageKey) + " " + (error.message || ""), "error");
     return false;
@@ -226,7 +329,7 @@ async function startAudioBridge() {
   }
 }
 
-function observeAudioSignals(mic, modem) {
+function observeAudioSignals(mic, modem, evidence) {
   const panel = document.querySelector("#audioSignals");
   if (!panel) return;
   panel.hidden = false;
@@ -252,7 +355,10 @@ function observeAudioSignals(mic, modem) {
         analyser.getFloatTimeDomainData(samples);
         let sum = 0;
         for (const n of samples) sum += n * n;
-        status(labels[i], sum / samples.length > 0.000016 ? "audioSignal" : "audioQuiet");
+        const detected = sum / samples.length > 0.000016;
+        // Keep only whether a signal was observed, never the audio samples.
+        if (evidence) evidence.signal(i, detected);
+        status(labels[i], detected ? "audioSignal" : "audioQuiet");
       });
     };
     context.resume().catch(() => {});
@@ -266,26 +372,29 @@ function observeAudioSignals(mic, modem) {
   };
 }
 
-async function prepareLocalCallAudio() {
+async function prepareLocalCallAudio(purpose) {
   if (!localAudioBridgeHost || !state.voiceRuntimeEnabled || state.automaticCallAudioEnabled === false) return;
   const epoch = state.cardEpoch;
+  const port = portInput.value.trim();
+  const stillCurrent = () => state.cardEpoch === epoch && port === portInput.value.trim();
   if (!state.callCapabilityData?.ok) await refreshVoiceSetup();
-  if (state.cardEpoch !== epoch) throw new Error(t("cardChangedRetry"));
+  if (!stillCurrent()) throw new Error(t("cardChangedRetry"));
   if (!state.callCapabilityData?.ok) throw new Error(t("callReadFailed"));
   if (!state.callCapabilityData.standardUsbAudio || !state.voiceRuntimeStatus?.runtime?.local?.downloaded) return;
   setCallFeedback(t("callAudioPreparing"), "working");
   await refreshAudioDeviceOptions(true);
-  if (state.cardEpoch !== epoch) throw new Error(t("cardChangedRetry"));
-  if (!state.voiceRuntimeStatus.runtime.prepared) {
-    const response = await fetch("/api/voice-runtime-prepare", {
-      method: "POST", headers: apiHeaders({ "content-type": "application/json" }), body: JSON.stringify({ confirm: "PREPAREVOICE" }), signal: AbortSignal.timeout(90000),
-    });
-    const result = await response.json();
-    if (!response.ok || result.ok !== true || result.prepared !== true) throw new Error(result.error || t("audioRouteFailed"));
-    if (state.cardEpoch !== epoch) throw new Error(t("cardChangedRetry"));
-    state.voiceRuntimeStatus.runtime.prepared = true;
-  }
-  if (state.cardEpoch !== epoch) throw new Error(t("cardChangedRetry"));
+  if (!stillCurrent()) throw new Error(t("cardChangedRetry"));
+  // A cached UI flag can outlive the modem's temporary drivers.
+  const runtime = state.voiceRuntimeStatus.runtime;
+  runtime.prepared = false;
+  const response = await fetch("/api/voice-runtime-prepare?port=" + encodeURIComponent(port), {
+    method: "POST", headers: apiHeaders({ "content-type": "application/json" }), body: JSON.stringify({ confirm: "PREPAREVOICE", purpose }), signal: AbortSignal.timeout(90000),
+  });
+  const result = await response.json();
+  if (!stillCurrent()) throw new Error(t("cardChangedRetry"));
+  if (result.voiceNetwork) renderVoiceNetwork(result.voiceNetwork);
+  if (!response.ok || result.ok !== true || result.prepared !== true) throw new Error(result.error || t("audioRouteFailed"));
+  runtime.prepared = true;
 }
 
 function setAutomaticCallAudio(enabled) {

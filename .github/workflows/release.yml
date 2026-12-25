@@ -18,6 +18,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native/voice/go.mod
+          cache: false
       - run: npm ci
       - name: Install official lpac release
         env:

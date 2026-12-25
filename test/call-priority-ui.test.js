@@ -48,6 +48,23 @@ test("urgent actions do not release another operation's busy state", async () =>
   assert.equal(ui.requests.length, 0);
 });
 
+test("changing card or port during preflight cancels dial and answer before the AT request", async () => {
+  for (const action of ["dial", "answer"]) {
+    for (const change of ["card", "port"]) {
+      const ui = harness();
+      ui.state.busy = false;
+      ui.state.cardEpoch = 1;
+      ui.context.prepareLocalCallAudio = async () => {
+        if (change === "card") ui.state.cardEpoch++;
+        else ui.context.portInput.value = "COM8";
+      };
+      await ui.context.runCallAction(action);
+      assert.equal(ui.requests.length, 0);
+      assert.equal(ui.state.callActionInFlight, false);
+    }
+  }
+});
+
 test("an idle-check rejection is shown with its own message, not the raw modem error", async () => {
   for (const [code, key] of [["CALL_ACTIVE", "callBusyBeforeAction"], ["CALL_STATUS_UNAVAILABLE", "callIdleUnknown"]]) {
     const feedback = [];

@@ -28,7 +28,7 @@ function fixture() {
     fragment("function syncCallButtons()", "function cancelPendingPostDial()"),
     fragment("function renderCallStatus(", "function renderCallCapabilities("),
   ].join("\n"), context);
-  const render = data => context.renderCallStatus(data);
+  const render = (data, requestedAt) => context.renderCallStatus(data, requestedAt);
   const active = () => render({ok: true, activity: 4, voiceCalls: [{id: 1, direction: "outgoing", state: "active", number: "10086"}]});
   return {state, events, element, render, active};
 }
@@ -94,4 +94,77 @@ test("idle legacy modules without CPAS still work when there is no existing call
   assert.equal(f.state.callStatusData.callStateUncertain, false);
   assert.equal(f.element("#dialCallBtn").disabled, false);
   assert.equal(f.events.stops, 0);
+});
+
+test("the last call report distinguishes measured silence from missing audio and hides on a new call", () => {
+  const f = fixture();
+  f.active();
+  f.state.callEvidence.connectedAt = Date.now() - 5000;
+  f.state.callEvidence.audio = "audioBridgeActive";
+  f.state.callEvidence.signals = [true, false];
+  f.render({ok: true, activity: 4, voiceCalls: []});
+  assert.equal(f.state.lastCallReport, null);
+  f.render({ok: true, activity: 0, voiceCalls: []});
+  assert.equal(f.events.ended, 1);
+  assert.equal(f.state.lastCallReport.seconds, 5);
+  assert.deepEqual([...f.state.lastCallReport.signals], [true, false]);
+  assert.equal(f.element("#lastCallReport").hidden, false);
+  assert.equal(f.element("#lastCallReason").textContent, "callEndReading");
+  assert.equal(JSON.stringify(f.state.lastCallReport).includes("10086"), false);
+  f.active();
+  assert.equal(f.element("#lastCallReport").hidden, true);
+  assert.deepEqual([...f.state.callEvidence.signals], [null, null]);
+  f.state.callEvidence.audio = "callAudioConnecting";
+  f.render({ok: true, activity: 0, voiceCalls: []});
+  assert.equal(f.element("#lastCallAudio").textContent, "callAudioInterrupted");
+});
+
+test("unanswered calls do not imply even a short connection or claim missing audio", () => {
+  const f = fixture();
+  f.render({ok:true, activity:3, voiceCalls:[{id:1, direction:"incoming", state:"incoming"}]});
+  f.render({ok:true, activity:0, voiceCalls:[]});
+  assert.equal(f.element("#lastCallDuration").textContent, "callNoConnectionObserved");
+  assert.equal(f.element("#lastCallAudio").hidden, true);
+});
+
+test("only a fresh post-fault active read can place an audio fault before the end", () => {
+  for (const time of ["none","before","after"]) {
+    const f=fixture();
+    f.active();
+    f.state.callEvidence.fault();
+    const issued = f.state.callEvidence.faultAt;
+    f.render(f.state.callStatusData, time === "none" ? undefined : issued + (time === "after" ? 1 : -1));
+    f.render({ok:true, activity:0, voiceCalls:[]});
+    assert.equal(f.state.lastCallReport.order,time==="after"?"traceAudioFirst":"traceUnclear");
+  }
+});
+
+test("ordinary silence is not a disconnect and long conversations have a bounded trace", () => {
+  const f=fixture();
+  f.active();
+  f.state.audioBridge={};
+  const trace=f.state.callEvidence;
+  trace.audio="audioBridgeActive";
+  for(let n=0;n<600;n++) trace.signal(n%2,n%7===0);
+  trace.signal(1,false);
+  assert.equal(trace.faultAt,undefined);
+  f.render({ok:true, activity:0, voiceCalls:[]});
+  const report=f.state.lastCallReport;
+  assert.equal(report.order,"traceIdleFirst");
+  assert.equal(report.events.length,48);
+  assert.equal(report.events[0].key,"callActive");
+  assert.equal(report.events.at(-1).key,"traceIdle");
+  assert.ok(report.events.every(item=>Number.isFinite(item.ms)));
+});
+
+test("a different live call never inherits the prior microphone or authorization", () => {
+  const f=fixture();
+  f.active();
+  f.state.audioBridge={native:true};
+  f.state.automaticCallAudio={attempted:true};
+  f.render({ok:true,activity:4,voiceCalls:[{id:2,direction:"incoming",state:"active"}]});
+  assert.equal(f.events.stops,1);
+  assert.equal(f.state.audioBridge,null);
+  assert.equal(f.state.automaticCallAudio,null);
+  assert.equal(f.state.lastVoiceCall.id,2);
 });

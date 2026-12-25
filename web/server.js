@@ -1820,13 +1820,26 @@ async function apiRouteVoiceRuntimePrepare(req, res, url) {
     sendJson(res, 400, { ok: false, error: "Confirm PREPAREVOICE before loading the temporary QDC507 voice runtime." });
     return;
   }
-  const pnp = await voicePnpStatus();
-  if (!pnp.adbWinUsb) {
-    sendJson(res, 409, { ok: false, error: "Windows has not bound WinUSB to the QDC507 ADB MI_06 child interface. Do not replace the composite parent or any modem/network/audio interface.", voiceUsb: pnp });
+  // Refresh the network snapshot on outgoing calls without adding work to
+  // the one-second poll or delaying an incoming answer with optional queries.
+  const commands = body.purpose === "dial"
+    ? ["AT+GMR", 'AT+QCFG="ims"', "AT+CEREG?", "AT+CGDCONT?", "AT+CGACT?"] : ["AT+GMR"];
+  const baseline = await enqueueAt(portArg(url), commands, 15000);
+  const firmware = extractAtResponse(baseline, "AT+GMR");
+  if (!atAccepted({ ok: baseline.ok, stdout: firmware }) || !/^\s*QDC507GLEFM21\s*$/m.test(firmware)) {
+    sendJson(res, 409, { ok: false, error: "QDC507GLEFM21 firmware could not be verified. Voice preparation skipped." });
     return;
   }
-  const result = await enqueueVoice(() => voiceRuntime.prepare());
-  sendJson(res, 200, result);
+  const result = await enqueueVoice(async () => {
+    if (await voiceRuntime.canReusePrepared()) return { ok: true, prepared: true, reused: true };
+    const pnp = await voicePnpStatus();
+    if (!pnp.adbWinUsb) {
+      return { ok: false, error: "Windows has not bound WinUSB to the QDC507 ADB MI_06 child interface. Do not replace the composite parent or any modem/network/audio interface.", voiceUsb: pnp };
+    }
+    return voiceRuntime.prepare();
+  });
+  const voiceNetwork = body.purpose === "dial" ? parseVoiceNetwork(baseline.stdout) : undefined;
+  sendJson(res, result.ok ? 200 : 409, { ...result, voiceNetwork });
   return;
 }
 
@@ -1857,6 +1870,16 @@ async function apiRouteVoiceRouteStart(req, res, url) {
   const result = await enqueueVoice(() => voiceRuntime.startRoute());
   sendJson(res, 200, result);
   return;
+}
+
+// Electron IPC only. Recheck the actual call after USB re-enumeration,
+// before authorizing the local Windows microphone.
+async function verifyVoiceSession({port, callId, direction}) {
+  if (!voiceRuntime.routeActive || process.env.ALLOW_VOICE_RUNTIME !== "1" || !/^COM\d+$/i.test(port) ||
+      !Number.isSafeInteger(callId) || !["incoming","outgoing"].includes(direction)) return false;
+  const result = parseCallStatusResult(await enqueueAt(port, ["AT+CLCC", "AT+CPAS"], 6000));
+  return result.ok && voiceRuntime.routeActive && result.voiceCalls.some(call =>
+    call.id === callId && call.direction === direction && call.state === "active");
 }
 
 async function apiRouteVoiceRouteStop(req, res, url) {
@@ -2627,4 +2650,5 @@ if (require.main === module) {
 
 module.exports = { checkMaintenanceIdle, callIdleFailure, reconfigureServer, invalidateDefaultRoute, classifyEgress, resolveApiRoute, apiRouteCount: API_ROUTES.size, resetConsoleAddressCache: () => cachedConsoleAccess.reset(), server, startServer, startBonjour, stopBonjour, pairingServiceName, localIps, primaryConsoleUrl, buildSmsPdus, smsSubmitResult, parseClcc, extractAtResponse, parseCallStatusResult, hasVoiceSession, parseModuleTemperature, parseDialString, buildCallAction, normalizeIccid, parseSimIdentity, normalizeIsdrAid, parseLpacData, mergeEuiccRecords, inventoryCandidateAids, scanEuiccInventory, atAccepted, sameUsbComposition, parseVoiceIdentity, voiceBackupSummary, parseSmsStorage, normalizeNetworkTrafficResult, redactModemIdentifiers };
 module.exports.checkMaintenanceIdle = checkMaintenanceIdle;
+module.exports.verifyVoiceSession = verifyVoiceSession;
 module.exports.callIdleFailure = callIdleFailure;

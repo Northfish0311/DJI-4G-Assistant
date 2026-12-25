@@ -26,3 +26,12 @@ test("preserves a modem failure cause and does not invent unsupported values", (
   assert.equal(value.lteRegistered, null);
   assert.equal(value.lastFailure, "6,267");
 });
+test("a missing IMS context response is unknown, not inactive, even on dual IMS", () => {
+  const base = '+CGDCONT: 2,"IP","IMS"\n+CGDCONT: 5,"IPV4V6","ims"\n';
+  for (const partial of ["ERROR", "+CGACT: 1,1", "+CGACT: 2,0"]) {
+    assert.equal(parseVoiceNetwork(base + partial).imsBearerActive, null);
+  }
+  assert.equal(parseVoiceNetwork(base + "+CGACT: 2,0\n+CGACT: 5,0").imsBearerActive, false);
+  assert.equal(parseVoiceNetwork(base + "+CGACT: 5,1").imsBearerActive, true);
+  assert.equal(parseVoiceNetwork("+CEER: \r\nOK").lastFailure,"");
+});

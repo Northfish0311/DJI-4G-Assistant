@@ -1,4 +1,9 @@
 const {contextBridge, ipcRenderer} = require("electron");
+contextBridge.exposeInMainWorld("windowsVoice", {
+  start: request => ipcRenderer.invoke("voice:wasapi", "start", request),
+  levels: id => ipcRenderer.invoke("voice:wasapi", "levels", {id}),
+  stop: id => ipcRenderer.invoke("voice:wasapi", "stop", {id}),
+});
 contextBridge.exposeInMainWorld("dongleRouting", {
   status: () => ipcRenderer.invoke("dongle:route-preference", "Status"),
   block: language => ipcRenderer.invoke("dongle:route-preference", "Block", language),

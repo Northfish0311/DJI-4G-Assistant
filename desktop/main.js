@@ -5,9 +5,11 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require("e
 const { preferenceHandler } = require("./network-preference");
 const { loadOrCreateConsoleToken, rotateConsoleToken, loadLanAccess, saveLanAccess } = require("../web/pairing");
 const { lanAccessHandler } = require("./lan-access");
+const { voiceController } = require("./voice");
 
 let mainWindow = null;
 let localServer = null;
+let windowsVoice = null;
 const smokeTest = process.env.ROAMDOCK_SMOKE_TEST === "1";
 if (smokeTest) app.disableHardwareAcceleration();
 
@@ -110,6 +112,9 @@ function createWindow(port) {
     }
   });
   mainWindow.once("ready-to-show", () => { if (!smokeTest) mainWindow.show(); });
+  mainWindow.webContents.on("render-process-gone", () => windowsVoice?.stop());
+  mainWindow.webContents.on("did-navigate", () => windowsVoice?.stop());
+  mainWindow.on("closed", () => windowsVoice?.stop());
   mainWindow.webContents.once("did-finish-load", async () => {
     if (!smokeTest) return;
     await new Promise((resolve) => setTimeout(resolve, 700));
@@ -149,6 +154,14 @@ function createWindow(port) {
 async function startDesktop() {
   const port = await choosePort(listenHost(lanAccessEnabled()));
   configureRuntime(port);
+  if (!smokeTest) {
+    windowsVoice = voiceController({
+      windowFor: () => mainWindow, origin: "http://127.0.0.1:" + port,
+      root: process.env.ROAMDOCK_RESOURCE_ROOT,
+      verify: request => require("../web/server").verifyVoiceSession(request),
+    });
+    ipcMain.handle("voice:wasapi", windowsVoice.handle);
+  }
   if (!smokeTest) ipcMain.handle("dongle:route-preference", preferenceHandler({
     windowFor: () => mainWindow, origin: "http://127.0.0.1:" + port,
     checkIdle: () => require("../web/server").checkMaintenanceIdle(),
@@ -226,6 +239,7 @@ function quitEveryProcess(code = 0) {
 app.on("window-all-closed", () => quitEveryProcess());
 app.on("before-quit", () => {
   quitting = true;
+  windowsVoice?.stop();
   try { if (localServer?.listening) localServer.close(); } catch {}
   try { require("../web/server").stopBonjour(); } catch {}
 });

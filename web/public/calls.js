@@ -35,6 +35,8 @@ function renderCallHistory() {
 
 
 function voiceNetworkText(network) {
+  if (network?.diagnosis === "VOICE_NETWORK_UNVERIFIED" && network.volteEnabled !== true) return t("voiceNetworkUnknown");
+  if (network?.diagnosis === "VOLTE_NOT_READY" && network.imsBearerActive === false) return t("voiceVolteAndImsInactive");
   const key = { IMS_DISABLED: "voiceImsDisabled", LTE_NOT_REGISTERED: "voiceLteMissing", VOLTE_NOT_READY: "voiceVolteMissing", IMS_BEARER_INACTIVE: "voiceImsInactive", VOICE_NETWORK_UNVERIFIED: "voiceNetworkUnverified" }[network?.diagnosis];
   return t(key || "voiceNetworkUnknown");
 }
@@ -43,7 +45,10 @@ function renderVoiceNetwork(network) {
   state.voiceNetwork = network;
   const configured = network?.imsMode === 1;
   const key = network?.imsMode === 2 ? "imsDisabled" : configured ? "imsEnabled" : network?.imsMode === 0 ? "imsDefault" : "statusPending";
-  setVoiceStep("voiceNetworkStep", "voiceNetworkState", key, configured && network?.volteEnabled ? "ready" : network?.imsMode === null || !network ? "pending" : "warning");
+  const warning = Boolean(network?.diagnosis && network.diagnosis !== "VOICE_NETWORK_UNVERIFIED");
+  const ready = network?.lteRegistered && network?.volteEnabled && network?.imsBearerActive;
+  setVoiceStep("voiceNetworkStep", "voiceNetworkState", key, warning ? "warning" : ready ? "ready" : "pending");
+  renderCallGuidance();
   document.querySelector("#voiceNetworkDescription").textContent = voiceNetworkText(network);
   const button = document.querySelector("#enableImsBtn");
   button.disabled = state.voiceSetupBusy || !state.voiceRuntimeEnabled || !state.callCapabilityData?.voiceSetupSupported || configured;

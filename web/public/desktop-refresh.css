@@ -716,3 +716,11 @@ html:not(.native-companion) .sms-conversation .sms-card-foot time { margin: 0; f
 .audio-signals span { font-size: 12px; }
 .audio-signals strong { font-size: 13px; }
 .audio-signals [data-signal="audioSignal"] { color: #187149; }
+.call-network-warning { margin: 8px 0 0; color: #925309; font-size: 13px; line-height: 1.6; }
+.call-report:not([hidden]) { display: grid; gap: 5px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
+.call-report > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
+#windowsVoiceOption[hidden] { display: none; }
+#windowsVoiceOption { margin-top: 8px; }
+#lastCallOrder { color: var(--ink); font-weight: 600; }
+#voiceTrace summary { cursor: pointer; color: var(--accent); padding-block: 5px; }
+#voiceTraceRows { white-space: pre-line; line-height: 1.85; font-variant-numeric: tabular-nums; }

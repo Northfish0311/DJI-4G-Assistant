@@ -196,7 +196,11 @@ function restoreViewScroll(target) {
 for (const button of document.querySelectorAll(".nav-btn")) button.addEventListener("click", () => selectView(button.dataset.target, true));
 for (const button of document.querySelectorAll("[data-open-view]")) button.addEventListener("click", () => selectView(button.dataset.openView, true));
 window.addEventListener("hashchange", () => selectView(location.hash.slice(1)));
-window.addEventListener("beforeunload", () => { stopAudioBridge("audioNotConnected", false); stopModuleVoiceRoute(true); });
+window.addEventListener("beforeunload", () => {
+  const owned = state.audioBridge?.moduleRouteStarted || state.audioBridgeStarting;
+  stopAudioBridge("audioNotConnected", false);
+  if (owned) stopModuleVoiceRoute(true);
+});
 selectView(location.hash.slice(1) || "overview");
 if (location.hash) window.addEventListener("load", () => nativeCompanion ? resetViewScroll() : restoreViewScroll(location.hash.slice(1)), { once: true });
 for (const button of document.querySelectorAll(".preset")) button.addEventListener("click", () => { document.querySelector("#atInput").value = button.dataset.command; sendAt(); });
@@ -275,6 +279,15 @@ document.querySelector("#startAudioBridgeBtn").addEventListener("click", startAu
 document.querySelector("#stopAudioBridgeBtn").addEventListener("click", () => stopAudioBridge());
 document.querySelector("#refreshAudioDevicesBtn").addEventListener("click", refreshAudioDevicesFromButton);
 document.querySelector("#automaticCallAudioInput").addEventListener("change", event => setAutomaticCallAudio(event.target.checked));
+if (localAudioBridgeHost && window.windowsVoice) {
+  document.querySelector("#windowsVoiceOption").hidden = false;
+  const option = document.querySelector("#windowsVoiceInput");
+  option.checked = state.windowsVoiceEnabled = localStorage.getItem("windowsVoice") === "1";
+  option.addEventListener("change", () => {
+    state.windowsVoiceEnabled = option.checked;
+    localStorage.setItem("windowsVoice", option.checked ? "1" : "0");
+  });
+}
 document.querySelector("#callMicrophoneSelect").addEventListener("change", (event) => localStorage.setItem("callMicrophoneId", event.target.value));
 document.querySelector("#callSpeakerSelect").addEventListener("change", (event) => localStorage.setItem("callSpeakerId", event.target.value));
 navigator.mediaDevices?.addEventListener?.("devicechange", () => refreshAudioDeviceOptions(false).catch(() => {}));

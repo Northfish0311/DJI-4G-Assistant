@@ -82,8 +82,9 @@ function applyLanguage() {
     renderCallStatus(state.callStatusData);
     state.callStatusReadError = readError;
   }
-  if (state.callCapabilityData) renderCallCapabilities(state.callCapabilityData);
+  if (state.callCapabilityData) renderCallCapabilities({ ...state.callCapabilityData, voiceNetwork: state.voiceNetwork || state.callCapabilityData.voiceNetwork });
   if (state.voiceRuntimeStatus) renderVoiceSetup(state.voiceRuntimeStatus);
+  renderLastCallReport();
   renderCallHistory();
   syncCallButtons(); renderSmsRefreshState(); updateSmsComposer();
   if (state.smsFeedback) setSmsFeedback(state.smsFeedback.key, state.smsFeedback.tone, state.smsFeedback.params);
@@ -117,6 +118,9 @@ function clearCardView() {
   state.temperature = null; state.temperatureSensors = []; state.temperatureSupported = null;
   state.voiceNetwork = null; state.voiceSetupFeedback = null; state.callCapabilityData = null; state.voiceRuntimeStatus = null;
   state.callStatusData = null; state.callStatusReadError = true; state.lastVoiceCall = null;
+  state.callEvidence = null; state.lastCallReport = null;
+  renderLastCallReport();
+  document.querySelector("#callNetworkWarning").hidden = true;
   state.automaticCallAudio = null; state.callEndReadGeneration = (state.callEndReadGeneration || 0) + 1;
   if (state.audioBridge || state.audioBridgeStarting) stopAudioBridge();
   state.postDialGeneration += 1; state.postDialAbortController?.abort(); state.postDialAbortController = null; state.pendingPostDial = null; state.postDialRunning = false;

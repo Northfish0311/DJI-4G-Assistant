@@ -226,6 +226,7 @@ test("a lost launch reply reconnects ADB and verifies the owned route without re
     const id = ++connections;
     if (id === 3) throw new Error("USB gadget re-enumerating");
     return task({ id, shellChecked: async command => {
+      if (command.includes("/proc/sys/kernel/random/boot_id")) return { status: 0, output: "boot-a" };
       assert.match(command, /nohup \/bin\/sh -c/);
       launches++;
       throw new Error("LIBUSB_ERROR_NO_DEVICE after audio_enable");
@@ -245,7 +246,7 @@ test("failure to connect before launch does not pretend that the helper was star
   let connections = 0;
   const runtime = new VoiceRuntimeManager(__dirname, { withAdb: async task => {
     if (++connections > 1) throw new Error("ADB driver unavailable");
-    return task({});
+    return task({ shellChecked: async () => ({ status: 0, output: "boot-a" }) });
   } });
   runtime.prepared = true;
   runtime.recoverOwnedRoute = async () => false;
@@ -285,7 +286,8 @@ test("orphan recovery requires the private path, exact route argument and pinned
 
 test("an orphaned inactive route is stopped before one fresh helper is launched", async () => {
   const events = [];
-  const runtime = new VoiceRuntimeManager(__dirname, { withAdb: async task => task({ shellChecked: async () => {
+  const runtime = new VoiceRuntimeManager(__dirname, { withAdb: async task => task({ shellChecked: async command => {
+    if (command.includes("/proc/sys/kernel/random/boot_id")) return { status: 0, output: "boot-a" };
     events.push("launch"); return { status: 0, output: "" };
   } }) });
   runtime.prepared = true;
@@ -295,6 +297,69 @@ test("an orphaned inactive route is stopped before one fresh helper is launched"
   runtime.stopRouteWithAdb = async () => { events.push("stop-orphan"); };
   assert.equal((await runtime.startRoute()).active, true);
   assert.deepEqual(events, ["recover", "stop-orphan", "launch"]);
+});
+
+test("warm route rechecks boot and sound state, without trusting the pre-dial cache", async () => {
+  for (const [boot, current, ready, expected] of [
+    ["a", "a", true, 0], ["a", "b", true, 1], ["a", "a", false, 1],
+    ["a", "", true, 1], [null, "", true, 0], [null, "", false, 1],
+  ]) {
+    let prepares = 0;
+    const runtime = new VoiceRuntimeManager(__dirname, { withAdb: task => task({shellChecked: async command => {
+      assert.match(command, /boot_id/);
+      assert.match(command, /pcmC0D4p/);
+      assert.match(command, /Sent VocProc Cal!/);
+      assert.doesNotMatch(command, /insmod|nohup|echo |rm -f/);
+      return {status: ready ? 0 : 1, output: current};
+    }}) });
+    runtime.prepared = true;
+    runtime.preparedBootId = boot;
+    runtime.prepare = async () => { prepares++; runtime.prepared = true; };
+    runtime.recoverOwnedRoute = async () => false;
+    runtime.routeReady = async () => true;
+    const result = await runtime.startRoute();
+    assert.equal(prepares, expected);
+    assert.equal(result.active, true);
+    assert.equal("bootId" in result, false);
+  }
+});
+
+test("failed ADB revalidation aborts instead of launching or writing drivers blindly", async () => {
+  const runtime = new VoiceRuntimeManager(__dirname, {withAdb: task => task({shellChecked: async () => { throw new Error("ADB disconnected"); }})});
+  runtime.prepared = true;
+  runtime.prepare = async () => assert.fail("must not write");
+  await assert.rejects(runtime.startRoute(), /ADB disconnected/);
+  assert.equal(runtime.prepared, false);
+});
+
+test("preflight verifies firmware and skips PnP on warm starts and IMS queries for answers", async () => {
+  const handler = serverSource.slice(serverSource.indexOf("async function apiRouteVoiceRuntimePrepare("), serverSource.indexOf("async function apiRouteVoiceRouteStart("));
+  for (const [purpose, firmware, warm, expected] of [
+    ["dial", "QDC507GLEFM21", true, 200], ["answer", "QDC507GLEFM21", false, 200],
+    ["dial", "QDC507GLEFM21_FAKE", false, 409], ["dial", "ERROR", true, 409],
+  ]) {
+    let reply, jobs = 0, scans = 0, prepares = 0;
+    const ctx = vm.createContext({
+      featureLocked: () => false, readJsonBody: async () => ({confirm:"PREPAREVOICE", purpose}),
+      portArg: () => "COM5", extractAtResponse, atAccepted, parseVoiceNetwork: require("../web/voice-network").parseVoiceNetwork,
+      enqueueAt: async (_port, commands) => {
+        assert.deepEqual(Array.from(commands), purpose === "answer" ? ["AT+GMR"] : ["AT+GMR", 'AT+QCFG="ims"', "AT+CEREG?", "AT+CGDCONT?", "AT+CGACT?"]);
+        return {ok:true,stdout:"----- AT+GMR -----\n" + firmware + '\nOK\n----- AT+QCFG="ims" -----\n+QCFG: "ims",1,0\nOK\n'};
+      },
+      enqueueVoice: async task => { jobs++; return task(); },
+      voiceRuntime: { canReusePrepared: async () => warm, prepare: async () => { prepares++; return {ok:true,prepared:true}; } },
+      voicePnpStatus: async () => { scans++; return {adbWinUsb:true}; },
+      sendJson: (_res,status,data) => {reply={status,data};},
+    });
+    vm.runInContext(handler, ctx);
+    await ctx.apiRouteVoiceRuntimePrepare({}, {}, {});
+    assert.equal(reply.status, expected);
+    assert.equal(jobs, expected === 200 ? 1 : 0);
+    assert.equal(scans, expected === 200 && !warm ? 1 : 0);
+    assert.equal(prepares, scans);
+    if (expected === 200 && purpose === "dial") assert.equal(reply.data.voiceNetwork.diagnosis,"VOLTE_NOT_READY");
+    else assert.equal(reply.data.voiceNetwork, undefined);
+  }
 });
 
 test("route cleanup reconnects after the helper disables USB audio", async () => {
