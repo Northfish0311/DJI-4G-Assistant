@@ -103,6 +103,30 @@ test("unavailable counters display an explicit reason instead of a false zero", 
   assert.equal(ui.text("#trafficRxRate"), "--");
 });
 
+test("a counter reset while disconnected starts a new session even above the old baseline", () => {
+  const ui = summaryHarness();
+  ui.renderTraffic(trafficSample({interfaceId: "first"}));
+  ui.renderTraffic(trafficSample({interfaceId: "first", sampledAt: 12000, receivedBytes: 9000, sentBytes: 4500}));
+  ui.renderTraffic(trafficSample({interfaceId: "first", sampledAt: 14000, receivedBytes: 9000, sentBytes: 4500, status: "Disconnected"}));
+  ui.renderTraffic(trafficSample({interfaceId: "first", sampledAt: 16000, receivedBytes: 3000, sentBytes: 1500}));
+  assert.equal(ui.text("#trafficRxSession"), "0 B");
+  assert.equal(ui.text("#trafficRxRate"), "--");
+  ui.renderTraffic(trafficSample({interfaceId: "first", sampledAt: 18000, receivedBytes: 5048, sentBytes: 2524}));
+  assert.equal(ui.text("#trafficRxSession"), "2.00 KB");
+  ui.renderTraffic(trafficSample({interfaceId: "second", sampledAt: 20000, receivedBytes: 6096, sentBytes: 3548}));
+  assert.equal(ui.text("#trafficRxSession"), "0 B");
+  assert.equal(ui.text("#trafficRxRate"), "--");
+});
+
+test("malformed traffic data does not clear the last adapter", () => {
+  const ui = summaryHarness();
+  ui.renderTraffic(trafficSample());
+  for (const value of ["", "null", "false", "[null]"]) assert.equal(ui.renderTraffic(value), false);
+  assert.equal(ui.text("#trafficAdapter"), "Quectel ECM Adapter | Up");
+  assert.equal(ui.renderTraffic("[]"), true);
+  assert.equal(ui.text("#trafficAdapter"), "没有发现兼容的 USB 4G 网卡。");
+});
+
 test("actual zero-address response never claims cellular connectivity", () => {
   const ui = summaryHarness();
   ui.updateSummary('+CPIN: READY\n+COPS: 0\n+CEREG: 0,3\n+CSQ: 99,99\n+QNWINFO: No Service\n+CGPADDR: 1,"0.0.0.0,0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"');

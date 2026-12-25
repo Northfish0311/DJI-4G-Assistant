@@ -69,7 +69,7 @@ function renderTraffic(text, freshSample = true) {
   let adapters = [];
   try {
     const parsed = JSON.parse(String(text || "").trim());
-    adapters = Array.isArray(parsed) ? parsed : parsed ? [parsed] : [];
+    adapters = Array.isArray(parsed) ? parsed : [parsed];
     if (adapters.some(item => !item || typeof item !== "object" || Array.isArray(item))) return false;
   } catch {
     return false;
@@ -119,12 +119,18 @@ function renderTraffic(text, freshSample = true) {
   const connected = String(adapter.status).toLowerCase() === "up";
   const statisticsReliable = adapter.statisticsReliable !== false && Number.isSafeInteger(rx) && rx >= 0 && Number.isSafeInteger(tx) && tx >= 0;
   const now = Number(adapter.sampledAt) || Date.now();
-  const key = `${adapter.name}|${adapter.description}|${adapter.interfaceIndex || ""}|${adapter.statisticsSource || "adapter"}`;
+  const key = `${adapter.name}|${adapter.description}|${adapter.interfaceId || ""}|${adapter.interfaceIndex || ""}|${adapter.statisticsSource || "adapter"}`;
   const previous = state.trafficPrevious;
-  const reset = previous?.key === key && (rx < previous.rx || tx < previous.tx || now < previous.time);
+  const baseline = state.trafficBaseline;
+  const reset = (previous?.key === key && now < previous.time)
+    || (baseline?.key === key && (rx < baseline.lastRx || tx < baseline.lastTx));
   if (statisticsReliable && (!state.trafficBaseline || state.trafficBaseline.key !== key || reset)) {
-    state.trafficBaseline = { key, rx, tx };
+    state.trafficBaseline = { key, rx, tx, lastRx: rx, lastTx: tx };
     state.trafficPrevious = null;
+  }
+  if (statisticsReliable) {
+    state.trafficBaseline.lastRx = rx;
+    state.trafficBaseline.lastTx = tx;
   }
   let rxRate = null;
   let txRate = null;

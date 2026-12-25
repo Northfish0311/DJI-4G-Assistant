@@ -1,7 +1,7 @@
 function readItems(result) {
   if (!result?.ok) return null;
   try {
-    const value = JSON.parse(String(result.stdout || "[]"));
+    const value = JSON.parse(String(result.stdout || ""));
     const items = Array.isArray(value) ? value : [value];
     return items.every(item => item && typeof item === "object" && !Array.isArray(item)) ? items : null;
   } catch { return null; }
@@ -40,6 +40,9 @@ function createNetworkSampler({readFull, readFast, now = Date.now, refreshMs = 6
     if (generation !== startedGeneration) return invalidated();
     details = readItems(result) ? result : null;
     checkedAt = now();
+    if (!details && result?.ok) {
+      return {ok: false, code: null, stdout: "", stderr: "Windows network inventory returned invalid data."};
+    }
     return result;
   }
   function queueFresh() {

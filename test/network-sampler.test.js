@@ -143,6 +143,19 @@ test("unplug and replug perform full discovery without leaking the previous adap
   assert.equal(reads, 3);
 });
 
+test("missing inventory output is not treated as an empty adapter list", async () => {
+  let reads = 0;
+  const sampler = createNetworkSampler({
+    readFull: async () => ++reads === 1 ? {ok: true, stdout: ""} : result([]),
+    readFast: async () => result([fast]),
+  });
+  assert.equal((await sampler.sample()).ok, false);
+  assert.deepEqual(JSON.parse((await sampler.sample()).stdout), []);
+  assert.equal(reads, 2);
+  assert.equal(mergeFastSample({ok: true, stdout: ""}, result([])), null);
+  assert.equal(mergeFastSample(result([]), {ok: true, stdout: ""}), null);
+});
+
 test("overlapping browser polls share one read and recover after rejection", async () => {
   let finish, reads = 0;
   const sampler = createNetworkSampler({readFull: () => {reads++; return new Promise(resolve => {finish = resolve;});}, readFast: async () => {throw new Error("offline");}});

@@ -1278,10 +1278,12 @@ function parseSmsListResult(result) {
 }
 
 function normalizeNetworkTrafficResult(result) {
-  if (!result?.ok || !String(result.stdout || "").trim()) return result;
+  if (!result?.ok) return result;
+  const invalid = () => ({ ...result, ok: false, stdout: "", stderr: "Windows network inventory returned invalid data." });
   try {
     const parsed = JSON.parse(result.stdout);
     const items = Array.isArray(parsed) ? parsed : [parsed];
+    if (items.some(item => !item || typeof item !== "object" || Array.isArray(item))) return invalid();
     for (const item of items) {
       const validCounter = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value < 2 ** 50;
       // Raw performance counters are cumulative bytes, despite the Persec field names.
@@ -1307,7 +1309,7 @@ function normalizeNetworkTrafficResult(result) {
     }
     return { ...result, stdout: JSON.stringify(Array.isArray(parsed) ? items : items[0]) };
   } catch {
-    return result;
+    return invalid();
   }
 }
 
@@ -2203,7 +2205,7 @@ if ($targetPresent -and $items.Count -eq 0) {
     driverReady = $driverReady
   }
 }
-$items | ConvertTo-Json -Depth 4 -Compress
+ConvertTo-Json -InputObject @($items) -Depth 4 -Compress
 `;
   if (!networkSampler) networkSampler = createNetworkSampler({
     readFull: () => runPowerShell(["-Command", ps]),

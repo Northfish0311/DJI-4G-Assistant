@@ -202,6 +202,19 @@ test("reports a full SMS storage without guessing", () => {
   assert.equal(parseSmsStorage("ERROR"), null);
 });
 
+test("network inventory distinguishes an empty adapter list from invalid output", () => {
+  const empty = normalizeNetworkTrafficResult({ok: true, stdout: "[]"});
+  assert.equal(empty.ok, true);
+  assert.deepEqual(JSON.parse(empty.stdout), []);
+  for (const stdout of ["", " ", "null", "false", "[null]", "[[]]", "not json"]) {
+    const invalid = normalizeNetworkTrafficResult({ok: true, stdout});
+    assert.equal(invalid.ok, false, stdout);
+    assert.equal(invalid.stdout, "");
+  }
+  const failed = {ok: false, stdout: "", stderr: "timeout"};
+  assert.equal(normalizeNetworkTrafficResult(failed), failed);
+});
+
 test("rejects the Quectel ECM traffic counter sentinel", () => {
   const normalized = normalizeNetworkTrafficResult({
     ok: true,
