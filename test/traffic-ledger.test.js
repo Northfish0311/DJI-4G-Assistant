@@ -54,9 +54,14 @@ test("a counter rollback on the same adapter counts as an interface recreation",
   const delta = f.trafficRecordSample(ledger, { cardKey: "A", adapterKey: "eth0", rx: 700, tx: 200, at: NOW });
   assert.equal(delta.rx, 700);assert.equal(delta.tx, 200);
   assert.equal(ledger.cards.A.days["2026-12-26"].rx, 700);assert.equal(ledger.cards.A.days["2026-12-26"].tx, 200);
-  // 只有一个方向回退也算重建
+  // 只有一个方向回退：回退方向取新值，另一个方向仍只记差值，不能重记整个累计值
   const mixed = f.trafficRecordSample(ledger, { cardKey: "A", adapterKey: "eth0", rx: 900, tx: 150, at: NOW });
-  assert.equal(mixed.rx, 900);assert.equal(mixed.tx, 150);
+  assert.equal(mixed.rx, 200);assert.equal(mixed.tx, 150);
+  assert.equal(ledger.cards.A.days["2026-12-26"].rx, 900);assert.equal(ledger.cards.A.days["2026-12-26"].tx, 350);
+  // 反向也一样：只有 tx 回退时 rx 不重记
+  const reverse = f.trafficRecordSample(ledger, { cardKey: "A", adapterKey: "eth0", rx: 1100, tx: 10, at: NOW });
+  assert.equal(reverse.rx, 200);assert.equal(reverse.tx, 10);
+  assert.equal(ledger.cards.A.days["2026-12-26"].rx, 1100);assert.equal(ledger.cards.A.days["2026-12-26"].tx, 360);
 });
 
 test("an adapter change records a zero transition and then resumes differences", () => {

@@ -420,9 +420,14 @@ function maskLogText(value) {
   const text = String(value || "");
   if (!state.privacyMode) return text;
   return text
-    .replace(/\b\d{12,}\b/g, (match) => "•••" + match.slice(-4))
-    .replace(/\b1[3-9]\d{9}\b/g, (match) => "•••" + match.slice(-3))
-    .replace(/\+\d{8,15}\b/g, (match) => "•••" + match.slice(-3));
+    // 12 位以上数字串不依赖词边界：贴着字母的卡号（…52F）和 ATD 后的号码也能遮住。
+    .replace(/\d{12,}/g, (match) => "•••" + match.slice(-4))
+    // 其余电话号码允许空格、括号、点、斜杠和连字符分隔；短号码也遮挡。
+    .replace(/(?<!\d)\+?\d(?:[ ()\/.-]?\d){4,}/g, (match) => {
+      // 常见日期（可带小时）不是号码，保留日志时间线的可读性。
+      if (/^\d{4}[-./]\d{1,2}[-./]\d{1,2}(?:[ T]\d{1,2})?$/.test(match)) return match;
+      return "•••" + match.replace(/\D/g, "").slice(-3);
+    });
 }
 function escapeHtml(value) { return String(value || "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char])); }
 
