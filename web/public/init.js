@@ -2,7 +2,7 @@ setInterval(() => {if (state.smsPolling && document.querySelector("#sms").classL
 setInterval(refreshTrafficQuietly, 2000);
 setInterval(pollSmsNotice, 2000);
 async function refreshDefaultRoute() {
-  if (document.hidden || !document.querySelector("#network").classList.contains("active")) return;
+  if (document.hidden || !(document.querySelector("#network").classList.contains("active") || document.querySelector("#overview").classList.contains("active"))) return;
   if (state.routeReading) { state.routeReadPending = true; return; }
   const epoch = state.networkEpoch;
   state.routeReading = true;
@@ -310,9 +310,42 @@ document.querySelector("#privacyModeInput").addEventListener("change", (event) =
   if (state.smsText) renderSms(state.smsText);
   if (state.callStatusData) renderCallStatus(state.callStatusData);
   if (state.euiccInventory.length) renderEuiccInventory(state.euiccInventory);
+  if (state.notificationText) renderNotifications(state.notificationText);
   if (state.callHistory.length) renderCallHistory();
   showFeedback(t(state.privacyMode ? "privacyOn" : "privacyMode"), "neutral");
 });
+
+// 流量统计面板：账单日 / 额度 / CSV 导出（账本逻辑在 traffic-ledger.js）
+const ledgerBillingInput = document.querySelector("#trafficBillingDayInput");
+const ledgerAllowanceInput = document.querySelector("#trafficAllowanceInput");
+if (ledgerBillingInput && ledgerAllowanceInput) {
+  const applyLedgerSettings = () => {
+    const settings = trafficLedgerSettings();
+    ledgerBillingInput.value = String(settings.billingDay);
+    ledgerAllowanceInput.value = settings.allowanceGB ? String(settings.allowanceGB) : "";
+  };
+  applyLedgerSettings();
+  ledgerBillingInput.addEventListener("change", () => {
+    trafficLedgerSetSetting("billingDay", ledgerBillingInput.value);
+    applyLedgerSettings();
+    renderTrafficLedger();
+  });
+  ledgerAllowanceInput.addEventListener("change", () => {
+    trafficLedgerSetSetting("allowanceGB", ledgerAllowanceInput.value);
+    applyLedgerSettings();
+    renderTrafficLedger();
+  });
+}
+const ledgerExportButton = document.querySelector("#exportTrafficCsvBtn");
+if (ledgerExportButton) {
+  ledgerExportButton.addEventListener("click", () => {
+    if (ledgerExportButton.disabled) return;
+    exportTrafficLedgerCsv();
+    showFeedback(t("trafficExportCsv"), "neutral");
+  });
+}
+renderTrafficLedger();
+window.addEventListener("pagehide", () => trafficLedgerSave(true));
 document.querySelector("#callNextBtn").addEventListener("click", () => {
   const next = document.querySelector("#callNextBtn").dataset.next;
   if (next === "scan") document.querySelector("#autoScanBtn").click();

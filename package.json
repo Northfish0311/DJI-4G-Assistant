@@ -1,6 +1,6 @@
 {
   "name": "dji-4g-assistant",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": false,
   "description": "DJI 4G Assistant for Windows x64: SMS, eSIM, calls and network diagnostics for DJI Cellular Dongle and compatible USB LTE modules.",
   "main": "desktop/main.js",

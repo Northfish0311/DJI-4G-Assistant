@@ -25,7 +25,7 @@ function harness() {
   const context = vm.createContext({
     Map, AbortController, localStorage: {getItem: () => "en"}, navigator: {language: "en", clipboard: {writeText: async () => {}}}, output,
     document: {querySelector: element, createElement: () => ({textContent: "", remove() {nodes.splice(nodes.indexOf(this), 1);}})},
-    portInput: {value: "COM5"}, apiHeaders: value => value, updateSummary() {},
+    portInput: {value: "COM5"}, apiHeaders: value => value, updateSummary() {}, maskLogText: value => value,
     setTimeout: fn => {const id = timers.size + 1; timers.set(id, fn); return id;},
     clearTimeout: id => timers.delete(id),
   });

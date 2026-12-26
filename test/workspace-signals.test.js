@@ -24,7 +24,7 @@ test("two signal monitors distinguish speech from silence and release both taps 
 });
 test("default IPv4 label does not guess when no route, read failure or equal priorities occur", () => {
   const details = {defaultRouteName6:{},routeTarget4:{},routeTarget6:{}};
-  let text;const state={},c=vm.createContext({state,document:{getElementById:id=>details[id],querySelector:()=>({set textContent(v){text=v;}})},t:(k,p)=>k+(p?.names||"")});
+  let text;const state={},c=vm.createContext({state,renderHeroStatus:()=>{},document:{getElementById:id=>details[id],querySelector:()=>({set textContent(v){text=v;}})},t:(k,p)=>k+(p?.names||"")});
   vm.runInContext(source.slice(source.indexOf("function renderDefaultRoute("),source.indexOf("function smsStatus(")),c);
   for(const [names,label] of [[undefined,"--"],[null,"routeUnavailable"],[[],"routeAbsent"],[["WLAN"],"WLAN"],[["USB","WLAN"],"routeTieUSB / WLAN"]]){
     state.routeNames=names;c.renderDefaultRoute();assert.equal(text,label);

@@ -19,6 +19,7 @@ function trafficHarness() {
     Date: TestDate, Map, localStorage: {getItem: () => "en"}, navigator: {language: "en"},
     document: {hidden: false, querySelector: element},
     requestAction: async () => ({data: {ok: true, stdout: "[]"}}),
+    recordTrafficSample: () => null, renderTrafficLedger: () => {},
   });
   vm.runInContext([
     require("./helpers/browser-state.cjs"),

@@ -20,6 +20,7 @@ function summaryHarness() {
     return elements.get(id);
   };
   element('.nav-btn[data-target="overview"]').classList.toggle("active", true);
+  const recorded = [];
   const context = vm.createContext({
     URL, Map, AbortController,
     localStorage: { getItem: () => "zh" }, navigator: { language: "zh" },
@@ -27,6 +28,8 @@ function summaryHarness() {
     portInput: {}, carrierValue: element("#carrierValue"), radioValue: element("#radioValue"),
     connectionBadge: element("#connectionBadge"), renderConnectionState: () => {},
     fetchJson: async () => ({ ok: true, stdout: "+CEREG: 0,1" }),
+    recordTrafficSample: sample => { recorded.push(sample); return null; },
+    renderTrafficLedger: () => {},
   });
   vm.runInContext([
     require("./helpers/browser-state.cjs"),
@@ -35,8 +38,8 @@ function summaryHarness() {
     source.slice(source.indexOf("function formatBytes("), source.indexOf("function smsStatus(")),
     source.slice(source.indexOf("async function refreshModuleStatusQuietly()"), source.indexOf("async function openPairingDialog()")),
   ].join("\n"), context);
-  const api = vm.runInContext("({ state, updateSummary, renderSummary, csqToDbm, maskPhone, maskText, refreshModuleStatusQuietly, renderTraffic })", context);
-  return { ...api, context, element, text: (id) => element(id).textContent };
+  const api = vm.runInContext("({ state, updateSummary, renderSummary, csqToDbm, maskPhone, maskText, maskLogText, refreshModuleStatusQuietly, renderTraffic })", context);
+  return { ...api, context, element, recorded, text: (id) => element(id).textContent };
 }
 
 function trafficSample(overrides = {}) {
@@ -217,6 +220,58 @@ test("privacy demo mode masks numbers and message text without touching normal r
   assert.equal(ui.maskText("hello world"), "•••");
   assert.equal(ui.maskText("hello world", 2), "he•••");
   assert.equal(ui.maskText(""), "");
+});
+test("the first screen shows egress, registration and the current card, with 未检测 when unread", () => {
+  const ui = summaryHarness();
+  ui.renderSummary();
+  assert.equal(ui.text("#heroEgress"), "未检测");
+  assert.equal(ui.text("#heroRegistration"), "未检测");
+  assert.equal(ui.text("#heroCard"), "未检测");
+  ui.state.routeNames = ["WLAN"];
+  ui.state.routeKind = "wifi";
+  ui.state.registrationCode = "5";
+  ui.state.iccid = "89852342022517257852";
+  ui.renderSummary();
+  assert.equal(ui.text("#heroEgress"), "WLAN · Wi-Fi");
+  assert.equal(ui.text("#heroRegistration"), "漫游注册");
+  assert.equal(ui.text("#heroCard"), "•••• 257852");
+  // 跟随“显示卡号”开关，但隐私模式强制遮挡
+  ui.state.revealCardIds = true;
+  ui.renderSummary();
+  assert.equal(ui.text("#heroCard"), "89852342022517257852");
+  ui.state.privacyMode = true;
+  ui.renderSummary();
+  assert.equal(ui.text("#heroCard"), "•••• 257852");
+  // eSIM 已启用的套餐名优先于 ICCID
+  ui.state.privacyMode = false;
+  ui.state.euiccInventory = [{ eid: "E1", profiles: [{ profileState: "enabled", serviceProviderName: "CMLINK" }] }];
+  ui.state.activeEid = "E1";
+  ui.renderSummary();
+  assert.equal(ui.text("#heroCard"), "CMLINK");
+});
+
+test("privacy mode masks identifiers in the copied diagnostic log", () => {
+  const ui = summaryHarness();
+  const line = "iccid 89852342022517257852 imsi 460011234567890 phone 13800138000 intl +447700900123";
+  assert.equal(ui.maskLogText(line), line);
+  ui.state.privacyMode = true;
+  const masked = ui.maskLogText(line);
+  for (const secret of ["89852342022517257852", "460011234567890", "13800138000", "+447700900123"]) {
+    assert.ok(!masked.includes(secret), secret);
+  }
+  assert.ok(masked.includes("•••7852"));
+  assert.ok(masked.includes("•••000"));
+});
+test("a reliable traffic sample is handed to the per-card ledger", () => {
+  const ui = summaryHarness();
+  ui.state.cardSignature = "SIG";
+  ui.renderTraffic(trafficSample(), true);
+  assert.equal(ui.recorded.length, 1);
+  const sample = ui.recorded[0];
+  assert.equal(sample.cardKey, "SIG");
+  assert.equal(sample.rx, 1000);
+  assert.equal(sample.tx, 500);
+  assert.equal(sample.adapterKey, "USB 4G|Quectel ECM Adapter||9|windows-performance");
 });
 test("overview polling shares one pending read and discards results after a card change", async () => {
   const ui = summaryHarness();

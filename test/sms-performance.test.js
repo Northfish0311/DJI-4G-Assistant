@@ -120,6 +120,26 @@ test('a failed render is not recorded as a reusable successful inbox', () => {
   assert.equal(ui.stats.parse, 1);
 });
 
+test('privacy mode masks SMS thread previews, conversation titles and one-time codes', () => {
+  const ui = harness();
+  vm.runInContext(fragment('function maskPhone(', 'function escapeHtml('), ui.context);
+  const otpInbox = '+CMGL: 1,"REC READ","+447700900123","","26/10/26,12:00:00+32"\nYour verification code is 482913\nOK';
+  const visible = html => html.replace(/<[^>]*>/g, ' ');
+  ui.state.privacyMode = true;
+  ui.context.renderSms(otpInbox);
+  const threads = visible(ui.element('#smsThreads').innerHTML), list = visible(ui.element('#smsList').innerHTML);
+  assert.ok(!threads.includes('+447700900123'));
+  assert.ok(!threads.includes('482913'));
+  assert.ok(threads.includes('•••123'));
+  assert.ok(!list.includes('482913'));
+  assert.ok(list.includes('••••'));
+  assert.equal(ui.element('#smsConversationTitle').textContent, '•••123');
+  ui.state.privacyMode = false;
+  ui.context.renderSms(otpInbox);
+  assert.ok(ui.element('#smsList').innerHTML.includes('482913'));
+  assert.equal(ui.element('#smsConversationTitle').textContent, '+447700900123');
+});
+
 test('SMS refresh controls retain their icon until polling mode changes', () => {
   let icons = 0, replacements = 0;
   const elements = new Map();

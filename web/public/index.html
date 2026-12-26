@@ -59,9 +59,13 @@
               <span id="connectionBadge" class="connection-badge">No network data</span>
             </div>
 
+            <div class="hero-status-strip">
+              <div class="hero-status"><span data-i18n="heroEgress">Egress</span><strong id="heroEgress">--</strong></div>
+              <div class="hero-status"><span data-i18n="heroRegistration">Registration</span><strong id="heroRegistration">--</strong></div>
+              <div class="hero-status"><span data-i18n="heroCard">Current card</span><strong id="heroCard">--</strong></div>
+            </div>
+
             <div class="metric-grid">
-              <article class="metric"><span data-i18n="usb">USB</span><strong id="vidPid" data-i18n="unknown">Unknown</strong></article>
-              <article class="metric"><span data-i18n="atPort">AT Port</span><strong id="atPort" data-i18n="unknown">Unknown</strong></article>
               <article class="metric"><span data-i18n="network">Network</span><strong id="netState" data-i18n="unknown">Unknown</strong></article>
               <article class="metric"><span data-i18n="sim">SIM</span><strong id="simState" data-i18n="unknown">Unknown</strong></article>
               <article class="metric"><span data-i18n="carrier">Carrier</span><strong id="carrierValue" data-i18n="unknown">Unknown</strong></article>
@@ -81,6 +85,13 @@
             </div>
           </div>
 
+          <details id="deviceDiagnosticsPanel" class="panel disclosure-panel">
+            <summary><strong data-i18n="deviceDiagnostics">Device diagnostics</strong></summary>
+            <div class="metric-grid">
+              <article class="metric"><span data-i18n="usb">USB</span><strong id="vidPid" data-i18n="unknown">Unknown</strong></article>
+              <article class="metric"><span data-i18n="atPort">AT Port</span><strong id="atPort" data-i18n="unknown">Unknown</strong></article>
+            </div>
+          </details>
           <details id="nativeDeviceDetails" class="panel disclosure-panel" hidden>
             <summary><strong data-i18n="deviceDetails">Device details</strong></summary>
             <div id="nativeDeviceMetrics" class="native-device-metrics"></div>
@@ -154,6 +165,33 @@
             </div>
           </div>
 
+          <div class="panel" id="trafficLedgerPanel">
+            <div class="panel-head">
+              <h2 data-i18n="trafficLedger">Traffic usage</h2>
+              <button id="exportTrafficCsvBtn" class="secondary" data-i18n="trafficExportCsv" disabled>Export CSV</button>
+            </div>
+            <div class="network-metric-grid">
+              <article class="network-metric"><span data-i18n="trafficToday">Today</span><strong id="ledgerToday">--</strong></article>
+              <article class="network-metric"><span data-i18n="traffic7d">Last 7 days</span><strong id="ledger7d">--</strong></article>
+              <article class="network-metric"><span data-i18n="trafficCycle">Billing cycle</span><strong id="ledgerCycle">--</strong></article>
+              <article class="network-metric"><span data-i18n="trafficAll">All time</span><strong id="ledgerAll">--</strong></article>
+            </div>
+            <p id="ledgerCycleSince" class="hint"></p>
+            <div class="field-row">
+              <label for="trafficBillingDayInput" data-i18n="trafficBillingDay">Billing day</label>
+              <input id="trafficBillingDayInput" type="number" min="1" max="31" step="1" inputmode="numeric">
+            </div>
+            <div class="field-row">
+              <label for="trafficAllowanceInput" data-i18n="trafficAllowance">Allowance (GB)</label>
+              <input id="trafficAllowanceInput" type="number" min="0" step="0.1" inputmode="decimal">
+            </div>
+            <p id="ledgerAllowanceState" class="hint" role="status"></p>
+            <details class="route-destinations">
+              <summary data-i18n="trafficPerCard">Per card</summary>
+              <div id="ledgerPerCard"></div>
+            </details>
+            <p class="hint" data-i18n="trafficLedgerHint">Estimated from this PC's adapter counters, including local traffic. Not the carrier's count.</p>
+          </div>
           <details id="nativeNetworkDetails" class="panel disclosure-panel" hidden>
             <summary><strong data-i18n="networkDetails">Connection details</strong></summary>
             <div id="nativeNetworkMetrics" class="native-network-details"></div>
@@ -638,7 +676,8 @@
     <script src="/desktop-ui.js"></script>
     <script src="/i18n.js"></script>
     <script src="/core.js"></script>
-<script src="/euicc.js"></script>
+    <script src="/traffic-ledger.js"></script>
+    <script src="/euicc.js"></script>
 <script src="/sms.js"></script>
 <script src="/calls.js"></script>
 <script src="/audio.js"></script>

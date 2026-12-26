@@ -145,6 +145,11 @@ function renderTraffic(text, freshSample = true) {
     }
   }
   state.trafficPrevious = statisticsReliable && connected ? { key, rx, tx, time: now, rxRate, txRate } : null;
+  if (statisticsReliable) {
+    // 按卡（套餐）记账：可靠计数才进账本，渲染统计面板。
+    recordTrafficSample({ adapterKey: key, rx, tx, at: now, cardKey: state.cardSignature || "unknown" });
+    renderTrafficLedger();
+  }
   if (!statisticsReliable) state.trafficBaseline = null;
   show("adapter", `${adapter.description || adapter.name || t("unknown")} | ${adapter.status || "--"}`);
   show("rxRate", !state.trafficReadError && rxRate !== null ? formatBytes(rxRate, true) : "--");
@@ -187,6 +192,7 @@ function renderDefaultRoute() {
     document.getElementById(id).textContent = label(route?.names, route?.kind);
   }
   document.querySelector("#defaultRouteName").textContent = label(state.routeNames, state.routeKind);
+  renderHeroStatus();
 }
 
 function renderTrafficSyncState() {
@@ -492,6 +498,8 @@ function renderSms(text, data = {}) {
   const renderKey = () => JSON.stringify([
     state.language, state.smsQuery, state.smsActiveSender, state.smsNewDraft,
     Boolean(state.smsLastRead), state.smsPageSize, state.smsDeleteEnabled, state.smsSentThisSession, [...state.smsDrafts],
+    // 隐私开关改变遮挡结果，必须绕过“短信没变就不重绘”的缓存。
+    state.privacyMode,
     document.querySelector("#smsMessageInput").value,
   ]);
   // A successful poll can update freshness without reparsing or measuring unchanged messages.
@@ -544,7 +552,7 @@ function renderSms(text, data = {}) {
     const draft = state.smsDrafts.get(sender)?.message;
     const matching = query && messages.find(m => containsQuery(m.body));
     const preview = matching ? matching.body : query && draft && containsQuery(draft) ? draft : messages.length ? messages.at(-1).body : t("draftKept");
-    return `<button class="sms-thread" data-sms-thread="${escapeHtml(sender)}" aria-pressed="${sender === state.smsActiveSender && !state.smsNewDraft}"><span class="thread-avatar" aria-hidden="true">${escapeHtml(sender.replace(/\D/g, "").slice(-2) || "SMS")}</span><span class="thread-copy"><strong>${highlightSmsText(maskPhone(sender) || t("unknown"), query)}</strong><small>${highlightSmsText(smsSearchPreview(preview, query), query)}</small><em data-draft-for="${escapeHtml(sender)}" ${draft ? "" : "hidden"}>${t("draftLabel")}</em></span><span class="thread-count ${unread ? "has-unread" : ""}" aria-label="${escapeHtml(t(unread ? "unreadCount" : "conversationMessages", {count: unread || messages.length}))}">${unread || messages.length}</span></button>`;
+    return `<button class="sms-thread" data-sms-thread="${escapeHtml(sender)}" aria-pressed="${sender === state.smsActiveSender && !state.smsNewDraft}"><span class="thread-avatar" aria-hidden="true">${escapeHtml(state.privacyMode ? "••" : sender.replace(/\D/g, "").slice(-2) || "SMS")}</span><span class="thread-copy"><strong>${highlightSmsText(maskPhone(sender) || t("unknown"), query)}</strong><small>${highlightSmsText(maskText(smsSearchPreview(preview, query), 0), query)}</small><em data-draft-for="${escapeHtml(sender)}" ${draft ? "" : "hidden"}>${t("draftLabel")}</em></span><span class="thread-count ${unread ? "has-unread" : ""}" aria-label="${escapeHtml(t(unread ? "unreadCount" : "conversationMessages", {count: unread || messages.length}))}">${unread || messages.length}</span></button>`;
   }).join("") || escapeHtml(query ? t("noMatchingThreads") : t(state.smsLastRead ? "smsNoConversations" : "noSms"));
   if (threads.dataset.markup !== threadHtml) {
     const threadTop = threads.scrollTop, focusSender = document.activeElement?.dataset.smsThread;
@@ -566,12 +574,12 @@ function renderSms(text, data = {}) {
   list.dataset.conversation = conversationKey;
   if (!sameConversation) state.smsPendingKeys.clear();
   document.querySelector("#smsCount").textContent = t(visible.length === 1 ? "conversationMessage" : "conversationMessages", {count:visible.length});
-  document.querySelector("#smsConversationTitle").textContent = state.smsNewDraft ? t("newMessage") : (state.smsActiveSender || t("smsInbox"));
+  document.querySelector("#smsConversationTitle").textContent = state.smsNewDraft ? t("newMessage") : (maskPhone(state.smsActiveSender) || t("smsInbox"));
   list.className = "sms-list" + (visible.length ? "" : " empty");
   const olderButton = older ? `<button type="button" class="secondary compact" data-sms-older>${escapeHtml(t("olderSms", {count:older}))}</button>` : "";
   const markup = olderButton + rows.map(match => {
     const {index, status: rawStatus, from: sender, time: receivedAt, body} = match;
-    const status = match.local ? {label: t("smsSubmitted"), className: "sent"} : smsStatus(rawStatus || "READ"), code = extractVerificationCode(body);
+    const status = match.local ? {label: t("smsSubmitted"), className: "sent"} : smsStatus(rawStatus || "READ"), otp = extractVerificationCode(body), code = state.privacyMode ? "" : otp;
     const key = JSON.stringify([index, sender, receivedAt, body]);
     const stamp = /^(\d{2,4}\/\d{2}\/\d{2}),(\d{2}:\d{2}):\d{2}(?:[+-]\d{2})?$/.exec(receivedAt || "");
     const time = receivedAt ? `<time title="${escapeHtml(receivedAt)}">${escapeHtml(stamp ? stamp[1] + " " + stamp[2] : receivedAt)}</time>` : "";
@@ -580,7 +588,7 @@ function renderSms(text, data = {}) {
     return `<article data-sms-key="${escapeHtml(key)}" class="sms-card ${["sent","unsent"].includes(status.className) ? "outgoing" : "incoming"}">
       <div class="sms-card-head"><div class="sms-contact"><strong>${highlightSmsText(maskPhone(sender) || t("unknown"), query)}</strong></div><span class="sms-status ${status.className}">${escapeHtml(status.label)}</span></div>
       <p class="sms-body">${highlightSmsText(maskText(body, 2), query)}</p>
-      ${code ? `<div class="sms-code"><span>${t("otpCode")}</span><strong>${escapeHtml(code)}</strong><button class="secondary compact" data-copy-code="${escapeHtml(code)}">${t("copyCode")}</button></div>` : ""}
+      ${code ? `<div class="sms-code"><span>${t("otpCode")}</span><strong>${escapeHtml(code)}</strong><button class="secondary compact" data-copy-code="${escapeHtml(code)}">${t("copyCode")}</button></div>` : otp ? `<div class="sms-code"><span>${t("otpCode")}</span><strong>••••</strong></div>` : ""}
       <div class="sms-card-foot">${time}<span>${escapeHtml(label)}</span>${remove}</div></article>`;
   }).join("") || escapeHtml(state.smsNewDraft || state.smsDrafts.get(state.smsActiveSender)?.message ? t("newMessageHint") : state.smsLastRead || text.includes("+CPMS:") ? t("smsEmpty") : t("noSmsData"));
   if (list.dataset.markup !== markup) {

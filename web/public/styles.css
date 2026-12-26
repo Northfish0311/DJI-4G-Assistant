@@ -3241,3 +3241,42 @@ html.native-companion .nav-btn {
   color: #7a5300;
   font-weight: 600;
 }
+
+/* 流量统计：按卡明细行 */
+.ledger-card-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ledger-card-row:last-child { border-bottom: 0; }
+
+/* 首屏三状态：上网出口 / 模块注册 / 当前卡 */
+.hero-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.hero-status {
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-soft);
+}
+.hero-status span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.hero-status strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}

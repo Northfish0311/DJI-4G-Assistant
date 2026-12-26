@@ -36,7 +36,7 @@ const state = {
   language: localStorage.getItem("uiLanguage") || (navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en"),
   smsActiveSender: null, smsQuery: "", smsNewDraft: false, smsStorage: null, smsConversationOpen: false,
   authRequired: false, dangerousAtEnabled: false, profileActionsEnabled: false, profileDownloadEnabled: false, profileNicknameEnabled: false, profileNotificationsEnabled: false, profileDeleteEnabled: false, smsSendEnabled: false, smsDeleteEnabled: false, callActionsEnabled: false, ussdEnabled: false, usbModeEnabled: false, stockBootstrapEnabled: false, driverInstallEnabled: false, voiceRuntimeEnabled: false, smsPolling: false, callMonitoring: false, callRefreshInFlight: false, callActionInFlight: false, trafficRefreshInFlight: false, busy: false, busyKey: "running", busyParams: {},
-  primaryUrl: "", euiccInventory: [], euiccCandidatesChecked: 0, activeEid: "", activeAid: "", inventoryLoaded: false, chipText: "", discoveryText: "", profileText: "", notificationText: "", smsText: "", networkText: "", callStatusData: null, callCapabilityData: null, voiceRuntimeStatus: null, voiceSetupBusy: false, callHistory: [], lastCallKey: "", lastVoiceCall: null, pendingPostDial: null, postDialRunning: false, postDialGeneration: 0, postDialAbortController: null, audioBridge: null, audioBridgeStarting: false, usb: "", atPort: "", networkKind: "", moduleIp: "", sim: "", signal: "", carrier: "", radio: "", registrationCode: "", deviceModel: "", deviceRevision: "", temperature: null, temperatureSensors: [], temperatureSupported: null, trafficPrevious: null, trafficBaseline: null, autoLoadedViews: new Set(),
+  primaryUrl: "", euiccInventory: [], euiccCandidatesChecked: 0, activeEid: "", activeAid: "", inventoryLoaded: false, chipText: "", discoveryText: "", profileText: "", notificationText: "", smsText: "", networkText: "", callStatusData: null, callCapabilityData: null, voiceRuntimeStatus: null, voiceSetupBusy: false, callHistory: [], lastCallKey: "", lastVoiceCall: null, pendingPostDial: null, postDialRunning: false, postDialGeneration: 0, postDialAbortController: null, audioBridge: null, audioBridgeStarting: false, usb: "", atPort: "", networkKind: "", moduleIp: "", sim: "", iccid: "", signal: "", carrier: "", radio: "", registrationCode: "", deviceModel: "", deviceRevision: "", temperature: null, temperatureSensors: [], temperatureSupported: null, trafficPrevious: null, trafficBaseline: null, autoLoadedViews: new Set(),
 };
 
 function t(key, params = {}) {
@@ -230,7 +230,7 @@ function clearLog() {
 async function copyLog() {
   if (state.logCopying || !state.logEntries.length) return;
   state.logCopying = true; state.logActionKey = ""; renderLogControls();
-  try { await navigator.clipboard.writeText(output.textContent); state.logActionKey = "logCopied"; }
+  try { await navigator.clipboard.writeText(maskLogText(output.textContent)); state.logActionKey = "logCopied"; }
   catch { state.logActionKey = "logCopyFailed"; }
   finally { state.logCopying = false; renderLogControls(); }
 }
@@ -258,6 +258,45 @@ function registrationLabel(code) {
   return key ? t(key) : "";
 }
 
+// 首屏三状态：上网出口 / 模块注册 / 当前卡。没有可靠读数时显示“未检测”，不用 0 占位。
+function heroEgressLabel() {
+  if (!Array.isArray(state.routeNames)) return t("notDetected");
+  if (!state.routeNames.length) return t("routeAbsent");
+  const kind = state.routeKind && state.routeKind !== "unknown" ? state.routeKind : "";
+  const suffix = kind ? " · " + t("routeKind" + kind.charAt(0).toUpperCase() + kind.slice(1)) : "";
+  return state.routeNames.join(" / ") + suffix;
+}
+
+function heroRegistrationLabel() {
+  return registrationLabel(state.registrationCode) || t("notDetected");
+}
+
+function heroCardLabel() {
+  // eSIM 已启用的套餐名最直观；否则显示 ICCID 尾号（默认遮挡，跟随“显示卡号”开关与隐私模式）。
+  const profiles = (state.euiccInventory || []).flatMap((item) =>
+    (item.profiles || []).map((profile) => ({ eid: item.eid, profile })));
+  const active = profiles.find((entry) => entry.profile.profileState === "enabled" && (!state.activeEid || entry.eid === state.activeEid))
+    || profiles.find((entry) => entry.profile.profileState === "enabled");
+  if (active) {
+    const profile = active.profile;
+    return profile.profileNickname || profile.serviceProviderName || profile.profileName || t("notDetected");
+  }
+  const digits = String(state.iccid || "").replace(/\D/g, "");
+  if (!digits) return t("notDetected");
+  if (digits.length > 6 && (state.privacyMode || !state.revealCardIds)) return "•••• " + digits.slice(-6);
+  return String(state.iccid).trim();
+}
+
+function renderHeroStatus() {
+  const set = (id, value) => {
+    const node = document.querySelector("#" + id);
+    if (node && node.textContent !== value) node.textContent = value;
+  };
+  set("heroEgress", heroEgressLabel());
+  set("heroRegistration", heroRegistrationLabel());
+  set("heroCard", heroCardLabel());
+}
+
 function csqToDbm(csq) {
   if ((typeof csq !== "string" && typeof csq !== "number") || (typeof csq === "string" && !csq.trim())) return null;
   const value = Number(csq);
@@ -282,6 +321,7 @@ function renderSummary() {
   temperatureValue.dataset.tone = Number.isFinite(state.temperature) && state.temperature >= 80 ? "hot" : Number.isFinite(state.temperature) && state.temperature >= 65 ? "warm" : "normal";
   temperatureValue.title = state.temperatureSensors.map((sensor) => `${sensor.name}: ${sensor.valueC} °C`).join("\n");
   document.querySelector("#deviceTitle").textContent = state.deviceModel || t("waitingScan");
+  renderHeroStatus();
   document.querySelector("#deviceSubtitle").textContent = state.deviceRevision ? t("revision", { value: state.deviceRevision }) : t("insertScan");
   document.querySelector("#netState").textContent = state.moduleReadError ? t("networkStatusUnavailable") : registration || (state.networkKind === "disconnected" ? t("adapterDisconnected") : state.networkKind === "present" ? t("adapterPresent") : t("unknown"));
   const status = state.moduleReadError ? t("networkStatusUnavailable") : connected ? `${t("cellularConnected")} · ${state.moduleIp}` : registration ? registered ? `${t("registered")} · ${registration}` : registration : noService ? t("noService") : state.moduleIp ? `${t("addressAssigned")} · ${state.moduleIp}` : t("noNetwork");
@@ -326,6 +366,7 @@ function updateSummary(text) {
     state.radio = fields.filter((field, index) => index === 0 || /BAND|NR5G|LTE/i.test(field)).join(" / ") || fields[0] || qnwinfo[1].trim();
   }
   const csq = text.match(/\+CSQ:\s*(\d+)/); if (csq) state.signal = csq[1];
+  const qccid = text.match(/\+QCCID:\s*"?([^"\r\n]+)/); if (qccid) state.iccid = qccid[1].trim();
   const temperatures = [...text.matchAll(/\+QTEMP:\s*"([^"]+)"\s*,\s*(-?\d+(?:\.\d+)?)/gi)]
     .map((match) => ({ name: match[1], valueC: Number(match[2]) }))
     .filter((sensor) => Number.isFinite(sensor.valueC) && sensor.valueC >= -50 && sensor.valueC <= 150);
@@ -372,6 +413,16 @@ function maskText(value, visible = 0) {
   const text = String(value || "");
   if (!state.privacyMode || !text) return text;
   return visible > 0 ? text.slice(0, visible) + "•••" : "•••";
+}
+
+// 隐私模式下复制日志：长数字（ICCID/IMSI）、手机号和国际号码一律遮挡。
+function maskLogText(value) {
+  const text = String(value || "");
+  if (!state.privacyMode) return text;
+  return text
+    .replace(/\b\d{12,}\b/g, (match) => "•••" + match.slice(-4))
+    .replace(/\b1[3-9]\d{9}\b/g, (match) => "•••" + match.slice(-3))
+    .replace(/\+\d{8,15}\b/g, (match) => "•••" + match.slice(-3));
 }
 function escapeHtml(value) { return String(value || "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char])); }
 
