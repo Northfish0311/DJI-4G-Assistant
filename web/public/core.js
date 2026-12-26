@@ -126,7 +126,7 @@ function clearCardView() {
   state.euiccCandidatesChecked = 0;
   state.autoLoadedViews.delete("euicc"); state.autoLoadedViews.delete("sms"); state.autoLoadedViews.delete("calls");
   state.chipText = ""; state.profileText = ""; state.discoveryText = ""; state.notificationText = "";
-  state.smsText = ""; state.sim = ""; state.carrier = ""; state.radio = ""; state.moduleIp = ""; state.registrationCode = ""; state.signal = ""; state.moduleReadError = false;
+  state.smsText = ""; state.sim = ""; state.carrier = ""; state.radio = ""; state.moduleIp = ""; state.registrationCode = ""; state.iccid = ""; state.signal = ""; state.moduleReadError = false;
   state.temperature = null; state.temperatureSensors = []; state.temperatureSupported = null;
   state.voiceNetwork = null; state.voiceSetupFeedback = null; state.callCapabilityData = null; state.voiceRuntimeStatus = null;
   state.callStatusData = null; state.callStatusReadError = true; state.lastVoiceCall = null;
