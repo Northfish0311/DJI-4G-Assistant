@@ -4,8 +4,11 @@ const guidPattern = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 
 function runPreference(mode, guid) {
   const lock = ["CheckLock","Block","Unblock"].includes(mode);
-  const script = path.join(process.env.ROAMDOCK_RESOURCE_ROOT, "scripts", "windows", lock ? "dongle-data-lock.ps1" : "wifi-preference.ps1");
-  const exe = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const resourceRoot = process.env.ROAMDOCK_RESOURCE_ROOT;
+  const systemRoot = process.env.SystemRoot;
+  if (!resourceRoot || !systemRoot) return Promise.resolve({code:21, guid:""});
+  const script = path.join(resourceRoot, "scripts", "windows", lock ? "dongle-data-lock.ps1" : "wifi-preference.ps1");
+  const exe = path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Mode", mode];
   if (mode === "CheckLock") args[args.length - 1] = "Check";
   if (guid) args.push(lock ? "-ExpectedId" : "-ExpectedGuid", guid);
