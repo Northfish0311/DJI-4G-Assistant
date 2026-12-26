@@ -69,13 +69,11 @@ function trafficRecordSample(ledger, sample) {
   if (card.adapter !== adapterKey) {
     deltaRx = 0;
     deltaTx = 0;
-  } else if (rx >= card.last.rx && tx >= card.last.tx) {
-    deltaRx = rx - card.last.rx;
-    deltaTx = tx - card.last.tx;
   } else {
-    // 计数回退 = 网卡重建；重建后的计数就是重建以来的用量。
-    deltaRx = rx;
-    deltaTx = tx;
+    // 收、发两个计数各自判断：只有一个方向回退时，另一个方向仍只记差值，
+    // 不能把仍是累计值的那个方向整个重记一遍。
+    deltaRx = rx >= card.last.rx ? rx - card.last.rx : rx;
+    deltaTx = tx >= card.last.tx ? tx - card.last.tx : tx;
   }
   card.adapter = adapterKey;
   card.last = { rx, tx };
