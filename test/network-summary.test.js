@@ -280,9 +280,9 @@ test("privacy mode masks identifiers in the copied diagnostic log", () => {
   assert.ok(masked.includes("•••7852"));
   assert.ok(masked.includes("•••000"));
   // 号码贴着字母（ATD…）、带分隔符、短号码，以及带字母后缀的 ICCID 也不能漏。
-  const tricky = "ATD13800138000; +86 138 0013 8000 010-12345678 10086 +44 7700 900123 iccid 89852342022517257852F";
+  const tricky = "ATD13800138000; +86 138 0013 8000 010-12345678 10086 +44 7700 900123 (415) 555-2671 +1 (415) 555-2671 iccid 89852342022517257852F";
   const hidden = ui.maskLogText(tricky);
-  for (const secret of ["13800138000", "138 0013 8000", "010-12345678", "10086", "7700 900123", "89852342022517257852"]) {
+  for (const secret of ["13800138000", "138 0013 8000", "010-12345678", "10086", "7700 900123", "(415)", "555-2671", "89852342022517257852"]) {
     assert.ok(!hidden.includes(secret), secret);
   }
   assert.ok(hidden.includes("ATD•••000;"));

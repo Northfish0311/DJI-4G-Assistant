@@ -422,6 +422,11 @@ function maskLogText(value) {
   return text
     // 12 位以上数字串不依赖词边界：贴着字母的卡号（…52F）和 ATD 后的号码也能遮住。
     .replace(/\d{12,}/g, (match) => "•••" + match.slice(-4))
+    // 先完整匹配括号型和国家码型号码，避免只遮中段而漏出区号。
+    .replace(/(?:\+?1[ .-]?)?(?:\(\d{3}\)[ .-]?|\d{3}[ .-])\d{3}[ .-]?\d{4}\b/g, (match) => {
+      const digits = match.replace(/\D/g, "");
+      return digits.length >= 10 ? "•••" + digits.slice(-3) : "•••";
+    })
     // 其余电话号码允许空格、括号、点、斜杠和连字符分隔；短号码也遮挡。
     .replace(/(?<!\d)\+?\d(?:[ ()\/.-]?\d){4,}/g, (match) => {
       // 常见日期（可带小时）不是号码，保留日志时间线的可读性。
