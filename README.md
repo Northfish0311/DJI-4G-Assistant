@@ -9,7 +9,7 @@
 
 适用于 Windows 64 位（x64）电脑。插上第一代大疆 4G 模块或兼容 USB LTE 模块，就能查看网络与注册状态、收发短信、管理多 EID 的 eSIM 套餐、接打电话、查流量、做诊断。不用装 Node.js，也不用手动填 COM 口。
 
-**[下载 Windows 安装版（推荐）](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.1.1/DJI-4G-Assistant-Windows-Setup-2.1.1-x64.exe)** · [Windows 免安装版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.1.1/DJI-4G-Assistant-Windows-Portable-2.1.1-x64.exe) · [所有发布版本](https://github.com/Northfish0311/DJI-4G-Assistant/releases)
+**[下载 Windows 安装版（推荐）](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.1.2/DJI-4G-Assistant-Windows-Setup-2.1.2-x64.exe)** · [Windows 免安装版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.1.2/DJI-4G-Assistant-Windows-Portable-2.1.2-x64.exe) · [所有发布版本](https://github.com/Northfish0311/DJI-4G-Assistant/releases)
 
 ![大疆 4G 助手 Windows 版概览：首屏显示上网出口、模块注册和当前卡](docs/images/overview.jpg)
 
@@ -37,7 +37,7 @@
 | 只用模块收短信，不让电脑走这张卡上网 | **禁止大疆流量** | 电脑不会改走这张大疆网卡 | **允许大疆流量** |
 | 平时用 Wi-Fi，断线时可以用卡上网 | **优先使用 Wi-Fi** | 电脑仍可能使用卡流量 | **恢复原优先级** |
 
-禁止流量只停用模块的 USB 网卡，不修改 SIM、APN 或独立短信串口。**模块自带的 USB 管理网页也会暂时打不开**，这不等于卡坏了。新版桌面助手在停用或恢复后会只读检查短信控制口，也可在网络页手动重查；检查只发送 `AT+CPMS?`，不读取或删除短信正文。串口应答不代表运营商的新短信已送达；要确认收信，请实际发送一条测试短信，再到短信页刷新查看。手机浏览器不能操作这两个系统设置。[详细中文使用说明](docs/使用说明.md) · [2.1.1 更新说明](docs/RELEASE-v2.1.1.md)
+禁止流量只停用模块的 USB 网卡，不修改 SIM、APN 或独立短信串口。**模块自带的 USB 管理网页也会暂时打不开**，这不等于卡坏了。新版桌面助手在停用或恢复后会只读检查短信控制口，也可在网络页手动重查；检查只发送 `AT+CPMS?`，不读取或删除短信正文。串口应答不代表运营商的新短信已送达；要确认收信，请实际发送一条测试短信，再到短信页刷新查看。手机浏览器不能操作这两个系统设置。[详细中文使用说明](docs/使用说明.md) · [2.1.2 更新说明](docs/RELEASE-v2.1.2.md)
 
 ## 手机和平板
 
@@ -51,7 +51,7 @@
 
 ## 下载文件怎么选
 
-在 Releases 页面找 **Windows x64** 的 `.exe`。上方链接对应正式版 **2.1.1**。
+在 Releases 页面找 **Windows x64** 的 `.exe`。上方链接对应正式版 **2.1.2**。
 
 | 文件 | 用途 | 是否需要下载 |
 | --- | --- | --- |
