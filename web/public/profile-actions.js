@@ -243,10 +243,11 @@ async function refreshTrafficQuietly() {
   if (!state.started || state.busy || state.confirming || state.trafficRefreshInFlight || document.hidden || Date.now() < state.trafficRetryAfter || !document.querySelector('.nav-btn[data-target="network"]')?.classList.contains("active")) return;
   state.trafficRefreshInFlight = true;
   renderTrafficSyncState();
+  const epoch = state.networkEpoch;
   try {
     const { data } = await requestAction("network-traffic");
-    if (!data.ok || !renderTraffic(data.stdout || "")) throw new Error(data.error || "Traffic read failed");
-  } catch { noteTrafficReadFailure(); }
+    if (epoch === state.networkEpoch && (!data.ok || !renderTraffic(data.stdout || ""))) throw new Error(data.error || "Traffic read failed");
+  } catch { if (epoch === state.networkEpoch) noteTrafficReadFailure(); }
   finally { state.trafficRefreshInFlight = false; }
   renderTrafficSyncState();
 }

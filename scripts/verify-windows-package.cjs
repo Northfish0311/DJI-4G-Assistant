@@ -9,6 +9,7 @@ async function smoke() {
   const app = path.join(resources, "app.asar");
   assert.ok(fs.statSync(path.join(resources, "scripts", "windows", "dongle-data-lock.ps1")).size > 0, "The packaged data lock helper must exist");
   assert.ok(fs.statSync(path.join(resources, "scripts", "windows", "send-sms.ps1")).size > 0, "The packaged SMS worker must exist outside app.asar");
+  assert.ok(fs.statSync(path.join(resources, "scripts", "windows", "sending-card.ps1")).size > 0, "The SIM check must ship with the dialer and SMS worker");
   const expected = process.env.PACKAGE_EXPECTED_VERSION;
   const smsReader = spawnSync(path.join(resources, "tools", "sms-reader", "SmsReader.exe"), ["--probe"], {encoding:"utf8", timeout:5000, windowsHide:true});
   assert.equal(smsReader.stdout?.trim(), "sms-reader-v1", "Bundled C# reader must run without touching a COM port");

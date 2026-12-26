@@ -2,18 +2,32 @@ setInterval(() => {if (state.smsPolling && document.querySelector("#sms").classL
 setInterval(refreshTrafficQuietly, 2000);
 setInterval(pollSmsNotice, 2000);
 async function refreshDefaultRoute() {
-  if (document.hidden || !document.querySelector("#network").classList.contains("active") || state.routeReading) return;
+  if (document.hidden || !document.querySelector("#network").classList.contains("active")) return;
+  if (state.routeReading) { state.routeReadPending = true; return; }
+  const epoch = state.networkEpoch;
   state.routeReading = true;
   try {
     const data = await fetchJson("/api/default-route", 17000);
+    if (epoch !== state.networkEpoch) return;
     state.routeNames = Array.isArray(data.names) && data.ok ? data.names : null;
     state.routeKind = data.ok ? (data.kind || "unknown") : "";
-  } catch { state.routeNames = null; state.routeKind = ""; }
-  finally { state.routeReading = false; renderDefaultRoute(); }
+    state.routeDetails = data.ok ? data : null;
+  } catch {
+    if (epoch !== state.networkEpoch) return;
+    state.routeNames = null; state.routeKind = ""; state.routeDetails = null;
+  } finally {
+    state.routeReading = false;
+    renderDefaultRoute();
+    if (state.routeReadPending) {
+      state.routeReadPending = false;
+      queueMicrotask(refreshDefaultRoute);
+    }
+  }
   if (window.dongleRouting && !state.lockStatusReading) {
     state.lockStatusReading = true;
     try {
       const status = await window.dongleRouting.status();
+      if (epoch !== state.networkEpoch) return;
       state.dongleLockState = status?.code === 0 ? !!status.blocked : status?.code === 10 ? "absent" : null;
     } catch { state.dongleLockState = null; }
     finally { state.lockStatusReading = false; renderDongleLockState(); }
@@ -56,6 +70,34 @@ async function requestSmsPortCheck() {
     show(error?.name === "TimeoutError" || error?.name === "AbortError" ? "smsPortCheckTimeout" : "smsPortCheckFailed");
   }
 }
+function resetNetworkSnapshot() {
+  state.networkEpoch = (state.networkEpoch || 0) + 1;
+  state.routeNames = undefined; state.routeKind = ""; state.routeDetails = null;
+  state.dongleLockState = null;
+  state.trafficPrevious = null;
+  state.trafficRetryAfter = 0; state.trafficFailureCount = 0;
+  renderDefaultRoute();
+  if (window.dongleRouting) renderDongleLockState();
+}
+
+let recoveryTimer;
+function scheduleNetworkCheck() {
+  if (!state.started) return;
+  resetNetworkSnapshot();
+  clearTimeout(recoveryTimer);
+  recoveryTimer = setTimeout(() => {
+    if (document.hidden) return;
+    refreshDefaultRoute();
+    refreshTrafficQuietly();
+    monitorCard();
+  }, 1200);
+}
+window.addEventListener("dongle-resume", scheduleNetworkCheck);
+window.addEventListener("online", scheduleNetworkCheck);
+window.addEventListener("offline", scheduleNetworkCheck);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.started) scheduleNetworkCheck();
+});
 setInterval(refreshDefaultRoute, 15000);
 if (window.dongleRouting) {
   const panel = document.querySelector("#routePreferenceActions");
@@ -143,7 +185,22 @@ if (nativeCompanion) {
   railLanguage.hidden = false;
   railLanguage.addEventListener("click", () => languageBtn.click());
 }
-for (const button of document.querySelectorAll("button[data-action]")) button.addEventListener("click", () => callApi(button.dataset.action, {refreshDetails: true}));
+for (const button of document.querySelectorAll("button[data-action]")) button.addEventListener("click", () => {
+  if (button.dataset.action === "network-traffic") refreshDefaultRoute();
+  callApi(button.dataset.action, {refreshDetails: true});
+});
+function revealNavigationTarget() {
+  if (nativeCompanion) return;
+  const rail = document.querySelector(".rail");
+  const selected = rail?.querySelector(".nav-btn.active");
+  if (!selected || rail.scrollWidth <= rail.clientWidth) return;
+  const bounds = rail.getBoundingClientRect();
+  const tab = selected.getBoundingClientRect();
+  if (tab.left < bounds.left || tab.right > bounds.right) {
+    rail.scrollLeft += (tab.left + tab.right - bounds.left - bounds.right) / 2;
+  }
+}
+window.addEventListener("resize", revealNavigationTarget);
 function selectView(target, updateHash = false) {
   const button = document.querySelector(`.nav-btn[data-target="${target}"]`);
   const view = document.querySelector(`#${target}`);
@@ -159,6 +216,7 @@ function selectView(target, updateHash = false) {
   document.querySelectorAll(".view").forEach((item) => item.classList.remove("active"));
   button.classList.add("active");
   view.classList.add("active");
+  revealNavigationTarget();
   if (target !== "euicc" && state.revealCardIds) setCardIdVisibility(false);
   if (target === "network") refreshDefaultRoute();
   showFeedback("");
@@ -242,6 +300,19 @@ function setCardIdVisibility(visible) {
   if (state.notificationText) renderNotifications(state.notificationText);
 }
 document.querySelector("#revealCardIds").addEventListener("click", () => setCardIdVisibility(!state.revealCardIds));
+const privacyToggle = document.querySelector("#privacyModeInput");
+if (privacyToggle) privacyToggle.checked = Boolean(state.privacyMode);
+document.querySelector("#privacyModeInput").addEventListener("change", (event) => {
+  state.privacyMode = Boolean(event.target.checked);
+  localStorage.setItem("privacyMode", state.privacyMode ? "1" : "0");
+  // Re-render every place that shows subscriber data so the mask applies immediately.
+  renderSummary();
+  if (state.smsText) renderSms(state.smsText);
+  if (state.callStatusData) renderCallStatus(state.callStatusData);
+  if (state.euiccInventory.length) renderEuiccInventory(state.euiccInventory);
+  if (state.callHistory.length) renderCallHistory();
+  showFeedback(t(state.privacyMode ? "privacyOn" : "privacyMode"), "neutral");
+});
 document.querySelector("#callNextBtn").addEventListener("click", () => {
   const next = document.querySelector("#callNextBtn").dataset.next;
   if (next === "scan") document.querySelector("#autoScanBtn").click();

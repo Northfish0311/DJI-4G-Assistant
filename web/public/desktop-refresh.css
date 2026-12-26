@@ -342,6 +342,9 @@ html:not(.native-companion) .system-grid .action-grid button { min-width: 0; }
 }
 html:not(.native-companion) .network-metric { padding: 18px 22px; }
 html:not(.native-companion) #network .flat-section > .hint { padding-inline: 22px; }
+html:not(.native-companion) #network .route-destinations { padding-inline: 22px; }
+html:not(.native-companion) #network .route-destinations .hint { margin: 8px 0 0; padding: 0; }
+html:not(.native-companion) #trafficStatus { margin-top: 12px; }
 html:not(.native-companion) #atlab > .panel > .panel-head { padding: 18px 22px; border-bottom: 1px solid var(--line); }
 html:not(.native-companion) #atlab > .panel > .at-row { padding: 16px 22px 12px; }
 html:not(.native-companion) #atlab > .panel > .preset-row { padding: 0 22px 12px; }

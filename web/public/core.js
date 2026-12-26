@@ -28,7 +28,7 @@ const connectionBadge = document.querySelector("#connectionBadge");
 
 const state = {
   profileFilters: new Map(), profileDrafts: new Map(), profileDetailsOpen: new Set(), smsPendingKeys: new Set(),
-  automaticCallAudioEnabled: localStorage.getItem("callAutomaticAudio") !== "0", callCapabilityRefresh: null,
+  privacyMode: localStorage.getItem("privacyMode") === "1", automaticCallAudioEnabled: localStorage.getItem("callAutomaticAudio") !== "0", callCapabilityRefresh: null,
   viewScrollPositions: new Map(), trafficLastRead: 0, trafficReadError: false, trafficFailureCount: 0, trafficRetryAfter: 0,
   logEntries: [], logCharacters: 0, logFollow: true, logPending: 0, logDropped: false, logCopying: false, logActionKey: "", logOpenViews: new Map(), atFeedback: null,
   overviewRefreshInFlight: false, moduleReadError: false,
@@ -102,7 +102,19 @@ function showFeedback(message, tone = "neutral", view) {
   if (message && tone === "success") state.feedbackTimer = setTimeout(() => {element.hidden = true;}, 5000);
 }
 
+// Session-only, never put drafts or SIM identifiers in localStorage.
+function parkCardDrafts() {
+  if (!state.cardSignature || !state.smsDrafts.size) return;
+  const parked = state.parkedDrafts ??= new Map();
+  parked.set(state.cardSignature, {drafts:new Map(state.smsDrafts), key:smsDraftKey()});
+  if (parked.size > 4) parked.delete(parked.keys().next().value);
+}
+
 function clearCardView() {
+  parkCardDrafts();
+  state.trafficBaseline = null;
+  state.networkText = "";
+  resetNetworkSnapshot();
   state.profileFilters.clear(); state.profileDrafts.clear(); state.profileDetailsOpen.clear(); state.smsPendingKeys.clear();
   const profileList = document.querySelector("#profilesList");
   profileList.replaceChildren(); delete profileList.dataset.markup;
@@ -129,7 +141,7 @@ function clearCardView() {
   renderEuiccInventory({ eids: [], probes: [], candidatesChecked: 0 });
   state.smsActiveSender = null; state.smsQuery = ""; state.smsNewDraft = false; state.smsStorage = null;
   setNativeSmsPane(false);
-  for (const id of ["smsNumberInput", "smsMessageInput", "smsSearchInput"]) document.getElementById(id).value = "";
+  for (const id of ["smsNumberInput", "smsMessageInput", "smsSearchInput", "callNumberInput", "dtmfInput"]) document.getElementById(id).value = "";
   renderSms("");
   document.querySelector("#smsCount").textContent = "0";
   document.querySelector("#smsStorageWarning").hidden = true;
@@ -345,5 +357,21 @@ function normalizeModuleAddress(value) {
   } catch { return ""; }
 }
 
+// Demo/privacy mode: hide phone numbers, message text, card numbers and caller identity so a
+// screenshot or a shared screen never shows real subscriber data. Reads of the module are
+// untouched; only what this page renders is masked.
+function maskPhone(value) {
+  const text = String(value || "");
+  if (!state.privacyMode || !text) return text;
+  const digits = text.replace(/\D/g, "");
+  if (digits.length < 4) return "•••";
+  return "•••" + digits.slice(-3);
+}
+
+function maskText(value, visible = 0) {
+  const text = String(value || "");
+  if (!state.privacyMode || !text) return text;
+  return visible > 0 ? text.slice(0, visible) + "•••" : "•••";
+}
 function escapeHtml(value) { return String(value || "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char])); }
 

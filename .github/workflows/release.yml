@@ -90,6 +90,7 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          name: DJI 4G Assistant for Windows ${{ github.ref_name }}
           generate_release_notes: true
           body_path: docs/RELEASE-${{ github.ref_name }}.md
           files: |
@@ -100,6 +101,7 @@ jobs:
         if: steps.signing.outputs.enabled != 'true'
         uses: softprops/action-gh-release@v2
         with:
+          name: DJI 4G Assistant for Windows ${{ github.ref_name }}
           generate_release_notes: true
           body_path: docs/RELEASE-${{ github.ref_name }}.md
           files: |

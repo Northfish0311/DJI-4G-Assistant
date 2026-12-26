@@ -781,6 +781,22 @@ textarea:focus-visible {
   background: var(--line);
 }
 
+.route-destinations {
+  margin-block: 14px;
+  font-size: 14px;
+}
+.route-destinations summary { color: var(--muted); cursor: pointer; }
+.route-destinations > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.route-destinations code { white-space: normal; }
+.route-destinations strong, #defaultRouteName, #defaultRouteName6 { font-weight: 600; }
 .network-metric {
   min-width: 0;
   min-height: 88px;

@@ -185,10 +185,15 @@ function watchNativeAudio(id, bridge, evidence) {
   };
 }
 
+function singleActiveVoiceCall(snapshot) {
+  const live = snapshot?.voiceCalls?.filter(call => call.state !== "disconnected") || [];
+  return live.length === 1 && !snapshot.callStateUncertain && !live[0].statusPending && live[0].state === "active" ? live[0] : null;
+}
+
 async function startAudioBridge() {
   if (state.audioBridgeStarting || state.audioBridge) return Boolean(state.audioBridge);
-  const call = state.callStatusData?.voiceCalls?.[0] || null;
-  if (!call || call.statusPending || !["active", "held"].includes(call.state)) {
+  const call = singleActiveVoiceCall(state.callStatusData);
+  if (!call) {
     append(t("audioBridge"), t("audioNeedsCall"));
     return false;
   }
@@ -210,9 +215,22 @@ async function startAudioBridge() {
   }
   const generation = state.audioStartGeneration = (state.audioStartGeneration || 0) + 1;
   const epoch = state.cardEpoch;
+  const portName = portInput.value.trim();
+  const port = encodeURIComponent(portName);
+  const matches = item => item != null && item.id === call.id && item.direction === call.direction;
   const current = () => generation === state.audioStartGeneration && epoch === state.cardEpoch && state.callEvidence === evidence &&
-    state.callStatusData?.voiceCalls?.some(item => item.id === call.id && item.direction === call.direction && ["active", "held"].includes(item.state));
-  const checkCurrent = () => { if (!current()) throw new Error(t("hangupAccepted")); };
+    portInput.value.trim() === portName && matches(singleActiveVoiceCall(state.callStatusData));
+  const changed = () => Object.assign(new Error(t("audioCallChanged")), {code:"VOICE_CALL_CHANGED"});
+  const checkCurrent = () => { if (!current()) throw changed(); };
+  const verifyHandoff = async () => {
+    checkCurrent();
+    const response = await fetch("/api/call-status?brief=1&port=" + port, {
+      headers:apiHeaders(), cache:"no-store", signal:AbortSignal.timeout(8000),
+    });
+    const snapshot = await response.json();
+    checkCurrent();
+    if (!response.ok || !snapshot.ok || !matches(singleActiveVoiceCall(snapshot))) throw changed();
+  };
   syncCallButtons();
   let moduleRouteStarted = false;
   let moduleDownlink = null;
@@ -223,14 +241,14 @@ async function startAudioBridge() {
   try {
     checkCurrent();
 
-    const port = encodeURIComponent(portInput.value.trim());
     const routeResponse = await fetch("/api/voice-route-start?port=" + port, {
       method: "POST",
       headers: apiHeaders({ "content-type": "application/json" }),
-      body: JSON.stringify({ confirm: "AUDIO" }),
+      body: JSON.stringify({ confirm: "AUDIO", callId:call.id, direction:call.direction }),
       signal: AbortSignal.timeout(90000),
     });
     const routeData = await routeResponse.json();
+    if (routeData.code === "VOICE_CALL_CHANGED") throw changed();
     if (!routeResponse.ok || routeData.ok === false) throw new Error(routeData.error || t("audioRouteFailed"));
     moduleRouteStarted = true;
     checkCurrent();
@@ -250,6 +268,7 @@ async function startAudioBridge() {
       });
       checkCurrent();
       if (native.ok) {
+        await verifyHandoff();
         const bridge = {moduleRouteStarted, native:true};
         bridge.stopSignals = watchNativeAudio(generation, bridge, evidence);
         state.audioBridge = bridge;
@@ -282,17 +301,18 @@ async function startAudioBridge() {
     checkCurrent();
 
     downlinkAudio = new Audio();
-    downlinkAudio.autoplay = true;
+    downlinkAudio.autoplay = false;
     downlinkAudio.srcObject = moduleDownlink;
     if (typeof downlinkAudio.setSinkId === "function" && systemOutput?.deviceId && systemOutput.deviceId !== "default") {
       await downlinkAudio.setSinkId(systemOutput.deviceId);
     }
 
     uplinkAudio = new Audio();
-    uplinkAudio.autoplay = true;
+    uplinkAudio.autoplay = false;
     uplinkAudio.srcObject = microphoneStream;
     if (typeof uplinkAudio.setSinkId !== "function") throw new Error(t("audioBridgeUnavailable"));
     await uplinkAudio.setSinkId(moduleOutput.deviceId);
+    await verifyHandoff();
     await Promise.all([downlinkAudio.play(), uplinkAudio.play()]);
     checkCurrent();
 
@@ -306,7 +326,8 @@ async function startAudioBridge() {
     document.querySelector("#audioBridgeState").textContent = t("audioBridgeActive");
     return true;
   } catch (error) {
-    if (current()) evidence?.fault();
+    const mismatch = error.code === "VOICE_CALL_CHANGED";
+    if (current() && !mismatch) evidence?.fault();
     if (state.nativeStarting === generation) {
       state.nativeStarting = null;
       await globalThis.windowsVoice.stop(generation).catch(() => {});
@@ -317,11 +338,12 @@ async function startAudioBridge() {
     stopAudioElement(uplinkAudio);
     if (moduleRouteStarted) await stopModuleVoiceRoute();
     document.querySelector("#audioBridgeState").textContent = t("audioBridgeUnavailable");
-    const messageKey = ["NotAllowedError", "SecurityError"].includes(error.name) ? "audioPermissionFailed"
+    const messageKey = mismatch ? "audioCallChanged" : ["NotAllowedError", "SecurityError"].includes(error.name) ? "audioPermissionFailed"
       : ["NotFoundError", "OverconstrainedError"].includes(error.name) ? "audioEndpointMissing" : "audioRouteFailed";
     if (evidence && current()) evidence.audio = messageKey;
-    append(t("audioBridge"), t(messageKey) + " " + (error.message || ""));
-    if (current()) setCallFeedback(t(messageKey) + " " + (error.message || ""), "error");
+    const detail = mismatch ? t(messageKey) : t(messageKey) + " " + (error.message || "");
+    append(t("audioBridge"), detail);
+    if (current()) setCallFeedback(detail, "error");
     return false;
   } finally {
     state.audioBridgeStarting = false;
@@ -382,7 +404,7 @@ async function prepareLocalCallAudio(purpose) {
   if (!state.callCapabilityData?.ok) throw new Error(t("callReadFailed"));
   if (!state.callCapabilityData.standardUsbAudio || !state.voiceRuntimeStatus?.runtime?.local?.downloaded) return;
   setCallFeedback(t("callAudioPreparing"), "working");
-  await refreshAudioDeviceOptions(true);
+  await refreshAudioDeviceOptions(false);
   if (!stillCurrent()) throw new Error(t("cardChangedRetry"));
   // A cached UI flag can outlive the modem's temporary drivers.
   const runtime = state.voiceRuntimeStatus.runtime;

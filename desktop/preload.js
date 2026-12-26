@@ -1,4 +1,5 @@
 const {contextBridge, ipcRenderer} = require("electron");
+ipcRenderer.on("dongle:resume", () => window.dispatchEvent(new Event("dongle-resume")));
 contextBridge.exposeInMainWorld("windowsVoice", {
   start: request => ipcRenderer.invoke("voice:wasapi", "start", request),
   levels: id => ipcRenderer.invoke("voice:wasapi", "levels", {id}),

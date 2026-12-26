@@ -38,9 +38,10 @@ test("dial sends no ATD when the queued idle check is busy or unconfirmed", asyn
     let reply;
     const context = vm.createContext({
       parseCallStatusResult, atAccepted, featureLocked: () => false,
-      readJsonBody: async () => ({}), buildCallAction: () => ({action: "dial", commands: ["ATD10086;"]}),
+      readJsonBody: async () => ({expectedCard:"a".repeat(64)}), buildCallAction: () => ({action: "dial", commands: ["ATD10086;"]}),
       portArg: () => "COM5", enqueueSerial: async task => task(),
-      runAtCommands: async (_port, items) => {
+      runAtCommands: async (_port, items, _timeout, expectedCard) => {
+        if (items[0].startsWith("ATD")) assert.equal(expectedCard, "a".repeat(64));
         commands.push(Array.from(items));
         return items[0] === "AT+CLCC"
           ? {ok: true, stdout: "----- AT+CLCC -----\nOK\n----- AT+CPAS -----\n" + activity + "\n"}
@@ -54,6 +55,40 @@ test("dial sends no ATD when the queued idle check is busy or unconfirmed", asyn
     assert.equal(reply.status, expected);
     assert.deepEqual(commands[0], ["AT+CLCC", "AT+CPAS"]);
     assert.equal(commands.some(items => items[0].startsWith("ATD")), expected === 200);
+  }
+});
+
+test("the dial worker verifies the SIM on the same open handle before ATD", {skip:process.platform !== "win32"}, async () => {
+  const fake = [
+    "$sp = [pscustomobject]@{IsOpen=$false;ReadTimeout=0;WriteTimeout=0;NewLine='';Last='';Writes=@()}",
+    "$sp | Add-Member ScriptMethod Open {$this.IsOpen=$true}",
+    "$sp | Add-Member ScriptMethod Close {$this.IsOpen=$false}",
+    "$sp | Add-Member ScriptMethod DiscardInBuffer {}",
+    "$sp | Add-Member ScriptMethod WriteLine {param($cmd) if(!$this.IsOpen){throw 'closed'}; $this.Last=$cmd; $this.Writes+=$cmd}",
+    "$sp | Add-Member ScriptMethod ReadExisting {if($this.Last -eq 'AT+QCCID'){return $cardReply};return [Environment]::NewLine+'OK'+[Environment]::NewLine}",
+  ].join("\n");
+  let generated;
+  const ctx = vm.createContext({
+    script:name=>path.join(__dirname,"../scripts/windows",name),
+    runPowerShell:args=>{ generated=args[1]; },
+  });
+  vm.runInContext(serverSource.slice(serverSource.indexOf("function runAtCommands("), serverSource.indexOf("function enqueueSerial(")),ctx);
+  const commands = ["ATD000;"];
+  assert.equal((await ctx.runAtCommands("TEST", commands, 30000)).stdout, "CARD_UNVERIFIED");
+  assert.equal(generated, undefined);
+  const digest = require("node:crypto").createHash("sha256").update("8900000000000000001").digest("hex");
+  await ctx.runAtCommands("TEST", commands, 30000, digest);
+  const worker = generated.replace(/^\$sp=New-Object System\.IO\.Ports\.SerialPort .*$/m, fake);
+  assert.ok(worker.includes(fake));
+  assert.doesNotMatch(worker, /System\.IO\.Ports/);
+  for (const [card, expected] of [["8900000000000000001","AT+QCCID,ATD000;"], ["8900000000000000002","AT+QCCID"], ["bad","AT+QCCID"]]) {
+    const command = "$cardReply='+QCCID: "+card+"'+[Environment]::NewLine+'OK'+[Environment]::NewLine\n"
+      + "function RunFake {\n"+worker+"\n$sp.Writes -join ','\n}\nRunFake";
+    const output = require("node:child_process").execFileSync("powershell.exe",
+      ["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-EncodedCommand",Buffer.from(command,"utf16le").toString("base64")],
+      {windowsHide:true,encoding:"utf8",timeout:10000});
+    if (expected.includes("ATD")) assert.match(output,/AT\+QCCID,ATD000;/);
+    else assert.equal(output.trim(),card === "bad" ? "CARD_UNVERIFIED" : "CARD_CHANGED");
   }
 });
 
@@ -120,10 +155,10 @@ test("live audio validates firmware and call state without a slow Windows PnP in
     let starts = 0, reply, status;
     const context = vm.createContext({
       process: { env: { ALLOW_VOICE_RUNTIME: "1" } },
-      readJsonBody: async () => ({ confirm: "AUDIO" }), portArg: () => "COM5",
+      readJsonBody: async () => ({ confirm: "AUDIO", callId: 1, direction:"outgoing" }), portArg: () => "COM5",
       parseCallStatusResult, extractAtResponse, atAccepted,
       enqueueAt: async (_port, items) => { commands.push(items); return { ok: true, stdout: "----- AT+GMR -----\n" + firmware + "\nOK\n----- AT+CLCC -----\n" + call }; },
-      enqueueVoice: async task => task(), voiceRuntime: { startRoute: async () => { starts++; return { ok: true, active: true }; } },
+      enqueueVoice: async task => task(), voiceRuntime: { routeActive:true, startRoute: async () => { starts++; return { ok: true, active: true }; } },
       voicePnpStatus: async () => { throw new Error("Full Windows inventory cannot run on the connected-call path"); },
       sendJson: (_res, code, data) => { status = code; reply = data; },
     });
@@ -131,9 +166,33 @@ test("live audio validates firmware and call state without a slow Windows PnP in
     vm.runInContext(handler, context);
     await context.apiRouteVoiceRouteStart({ method: "POST" }, {}, { pathname: "/api/voice-route-start" });
     assert.deepEqual(Array.from(commands[0]), ["AT+GMR", "AT+CLCC"]);
+    if (starts) assert.deepEqual(Array.from(commands[1]), ["AT+CLCC", "AT+CPAS"]);
     assert.equal(starts, firmware === "QDC507GLEFM21" ? 1 : 0);
     assert.equal(status, firmware === "QDC507GLEFM21" ? 200 : 409);
     assert.equal(reply.ok, firmware === "QDC507GLEFM21");
+  }
+});
+
+test("USB audio rechecks the same active voice leg, ignoring packet data and rejecting replacements", async () => {
+  const handler = serverSource.slice(serverSource.indexOf("async function apiRouteVoiceRouteStart("), serverSource.indexOf("async function apiRouteVoiceRouteStop("));
+  const packet = '+CLCC: 2,1,0,1,0,"",128\n';
+  for (const [after, expected] of [[packet+call,200], [packet+"OK\n",409], [call.replace("1,0,0", "3,0,0"),409],
+    [call.replace("1,0,0", "1,0,1"),409], ['+CLCC: 2,1,5,0,0\n'+call,409], ["ERROR\n",409]]) {
+    let status, stops = 0;
+    const context = vm.createContext({
+      process:{env:{ALLOW_VOICE_RUNTIME:"1"}}, featureLocked:()=>false, portArg:()=>"COM3",
+      readJsonBody:async()=>({confirm:"AUDIO",callId:1,direction:"outgoing"}),
+      parseCallStatusResult, extractAtResponse, atAccepted,
+      enqueueAt:async (_port, commands) => ({ok:true, stdout:commands[0] === "AT+GMR"
+        ? "----- AT+GMR -----\nQDC507GLEFM21\nOK\n----- AT+CLCC -----\n"+packet+call : framed(after)}),
+      enqueueVoice:task=>task(),
+      voiceRuntime:{routeActive:true,startRoute:async()=>({ok:true,reused:false}),stopRoute:async()=>{stops++;}},
+      sendJson:(_res, code)=>{status=code;},
+    });
+    vm.runInContext(handler,context);
+    await context.apiRouteVoiceRouteStart({}, {}, {});
+    assert.equal(status,expected);
+    assert.equal(stops,expected === 200 ? 0 : 1);
   }
 });
 

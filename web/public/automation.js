@@ -26,6 +26,21 @@ async function autoScan() {
   await quickStart();
 }
 
+function restoreCardDrafts(signature) {
+  const parked = signature && state.parkedDrafts?.get(signature);
+  if (!parked) return;
+  state.parkedDrafts.delete(signature);
+  state.smsDrafts = parked.drafts;
+  const draft = parked.drafts.get(parked.key);
+  if (draft) {
+    state.smsNewDraft = parked.key === "new";
+    state.smsActiveSender = state.smsNewDraft ? null : parked.key;
+    document.querySelector("#smsNumberInput").value = draft.number;
+    document.querySelector("#smsMessageInput").value = draft.message;
+  }
+  renderSms(state.smsText);
+}
+
 async function quickStart() {
   if (state.busy || state.connecting) return;
   state.connecting = true;
@@ -39,6 +54,7 @@ async function quickStart() {
       ? found.data.ports.join("\n")
       : String((await requestAction("ports")).data.stdout || "").trim();
     if (!state.atPort) {
+      state.retryPortDiscovery = Boolean(found.data.usbDetected);
       state.deviceModel = ""; state.deviceRevision = ""; state.usb = "";
       state.cardReady = null;
       clearCardView();
@@ -46,15 +62,17 @@ async function quickStart() {
       return;
     }
     updateSummary(found.text);
+    state.retryPortDiscovery = false;
     // Network details and eSIM discovery are loaded on demand by their views.
     const { data, text } = await requestAction("module-status", {startup: true});
     append(actionTitle("module-status"), text);
     const card = data.card ?? await fetchJson("/api/card-status?port=" + encodeURIComponent(state.atPort), 20000);
     if (card.ok) {
-      if ((state.cardSignature && card.signature && state.cardSignature !== card.signature) || (state.cardReady && !card.ready)) clearCardView();
+      if ((state.cardSignature && state.cardSignature !== card.signature) || (state.cardReady && !card.ready)) clearCardView();
       updateSummary(text);
       updateTemperature(data);
       state.cardSignature = card.signature; state.cardReady = card.ready;
+      restoreCardDrafts(card.signature);
       showFeedback(card.ready ? t("deviceConnected", {port: state.atPort}) : t("cardRemoved"), card.ready ? "success" : "neutral");
     } else {
       throw new Error(card.error || t("readUnavailable"));
@@ -71,20 +89,45 @@ async function quickStart() {
 
 async function monitorCard() {
   const viewId = document.querySelector(".view.active")?.id;
-  if (!state.started || !["overview", "euicc", "sms", "calls"].includes(viewId) || state.busy || state.cardMonitorBusy || document.hidden || state.callStatusData?.callStateUncertain || state.callStatusData?.voiceCalls?.length) return;
+  const blocked = () => state.busy || state.connecting || state.confirming || state.routeWriting || state.callActionInFlight ||
+    document.hidden || state.callStatusData?.callStateUncertain || state.callStatusData?.voiceCalls?.length;
+  if (!state.started || !["overview", "euicc", "sms", "calls", "network"].includes(viewId) || state.cardMonitorBusy || blocked()) return;
   state.cardMonitorBusy = true;
   try {
+    const initialEpoch = state.cardEpoch;
     const ports = String((await requestAction("ports")).data.stdout || "").trim();
+    if (blocked() || initialEpoch !== state.cardEpoch) return;
     if (ports !== state.portsSignature) {
       state.portsSignature = ports;
+      state.discoveryRetries = 0;
+      state.cardReadFailures = 0;
       clearCardView();
       showFeedback(t("cardChanged"));
       await quickStart();
+      if (viewId === "network") await refreshDefaultRoute();
       return;
     }
-    if (!state.atPort) return;
-    const card = await fetchJson("/api/card-status?port=" + encodeURIComponent(state.atPort), 20000);
-    if (!card.ok) return;
+    if (!state.atPort) {
+      if (state.retryPortDiscovery && (state.discoveryRetries || 0) < 2) {
+        state.discoveryRetries = (state.discoveryRetries || 0) + 1;
+        await quickStart();
+      }
+      return;
+    }
+    const epoch = state.cardEpoch, port = state.atPort;
+    const card = await fetchJson("/api/card-status?port=" + encodeURIComponent(port), 20000).catch(() => null);
+    if (epoch !== state.cardEpoch || port !== state.atPort || blocked()) return;
+    if (!card?.ok) {
+      state.cardReadFailures = (state.cardReadFailures || 0) + 1;
+      if (state.cardReadFailures >= 2 && (state.discoveryRetries || 0) < 2) {
+        state.discoveryRetries = (state.discoveryRetries || 0) + 1;
+        state.cardReadFailures = 0;
+        await quickStart();
+      }
+      return;
+    }
+    state.cardReadFailures = 0;
+    state.discoveryRetries = 0;
     if (!card.ready) {
       if (state.cardReady !== false) { clearCardView(); showFeedback(t("cardRemoved")); }
       state.cardReady = false;
@@ -94,7 +137,10 @@ async function monitorCard() {
       await quickStart();
     } else {
       state.cardReady = true;
-      if (card.signature) state.cardSignature = card.signature;
+      if (card.signature) {
+        state.cardSignature = card.signature;
+        restoreCardDrafts(card.signature);
+      }
     }
   } catch { /* Transient driver errors are retried on the next read-only poll. */ }
   finally { state.cardMonitorBusy = false; }

@@ -35,7 +35,7 @@ function summaryHarness() {
     source.slice(source.indexOf("function formatBytes("), source.indexOf("function smsStatus(")),
     source.slice(source.indexOf("async function refreshModuleStatusQuietly()"), source.indexOf("async function openPairingDialog()")),
   ].join("\n"), context);
-  const api = vm.runInContext("({ state, updateSummary, renderSummary, csqToDbm, refreshModuleStatusQuietly, renderTraffic })", context);
+  const api = vm.runInContext("({ state, updateSummary, renderSummary, csqToDbm, maskPhone, maskText, refreshModuleStatusQuietly, renderTraffic })", context);
   return { ...api, context, element, text: (id) => element(id).textContent };
 }
 
@@ -204,6 +204,20 @@ test("CSQ conversion rejects missing and non-integer values without treating the
   assert.equal(ui.csqToDbm(31), -51);
 });
 
+
+test("privacy demo mode masks numbers and message text without touching normal rendering", () => {
+  const ui = summaryHarness();
+  assert.equal(ui.maskPhone("+8613800138000"), "+8613800138000");
+  assert.equal(ui.maskText("hello world"), "hello world");
+  ui.state.privacyMode = true;
+  assert.equal(ui.maskPhone("+8613800138000"), "•••000");
+  assert.equal(ui.maskPhone("12345"), "•••345");
+  assert.equal(ui.maskPhone(""), "");
+  assert.equal(ui.maskPhone("12"), "•••");
+  assert.equal(ui.maskText("hello world"), "•••");
+  assert.equal(ui.maskText("hello world", 2), "he•••");
+  assert.equal(ui.maskText(""), "");
+});
 test("overview polling shares one pending read and discards results after a card change", async () => {
   const ui = summaryHarness();
   ui.state.atPort = "COM5";

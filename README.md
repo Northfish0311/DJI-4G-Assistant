@@ -1,10 +1,12 @@
-# DJI 4G Assistant（大疆 4G 助手）
+# 大疆 4G 助手 · Windows 版 | DJI 4G Assistant for Windows
 
-DJI 4G Assistant 是第一代大疆 4G 模块及部分兼容 USB LTE 模块的 Windows 管理软件，可查看网络状态、收发短信和管理 eSIM。以下是正式版 **2.0.4** 的使用方法；开发者可另看 [Tauri 实验版说明](lab/tauri/README.md)。
+**适用于 Windows 64 位（x64）电脑。** 把第一代大疆 4G 模块或兼容 USB LTE 模块插到电脑上，就能查看网络状态、收发短信和管理 eSIM。手机、平板可选作遥控端，直接在电脑上用不需要配对。
+
+**[下载 Windows 安装版（推荐）](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.1.0/DJI-4G-Assistant-Windows-Setup-2.1.0-x64.exe)** · [Windows 免安装版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.1.0/DJI-4G-Assistant-Windows-Portable-2.1.0-x64.exe) · [所有发布版本](https://github.com/Northfish0311/DJI-4G-Assistant/releases)
 
 ## Windows 快速开始
 
-1. **下载软件。** 大多数人选[安装版（Windows 64 位）](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.0.4/DJI-4G-Assistant-Setup-2.0.4-x64.exe)，双击安装后，从开始菜单打开 **DJI 4G Assistant**。不想安装就选[免安装版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.0.4/DJI-4G-Assistant-Portable-2.0.4-x64.exe)，双击即可。两个版本功能相同，只选一个；升级前先退出旧版。
+1. **打开软件。** 上方两个版本功能相同，选一个即可。安装版双击安装后，在开始菜单搜索 **DJI 4G Assistant**；免安装版直接双击运行。升级前先退出旧版。
 2. **插入模块。** 装好 SIM 卡或 eSIM 转接卡，把模块插到电脑的 USB 口。助手会自动查找设备，不用输入网址、COM 号，也不用装 Node.js。
 3. **打开你要用的页面。** 看来信点 **短信**，管理套餐点 **eSIM**，选择电脑是否使用卡流量点 **网络**。如果模块能上网、助手却找不到短信串口，先看 [Windows 驱动说明](docs/Windows驱动说明.md)。
 
@@ -17,7 +19,7 @@ DJI 4G Assistant 是第一代大疆 4G 模块及部分兼容 USB LTE 模块的 W
 | 只用模块收短信，不让电脑走这张卡上网 | **禁止大疆流量** | 电脑不会改走这张大疆网卡 | **允许大疆流量** |
 | 平时用 Wi-Fi，断线时可以用卡上网 | **优先使用 Wi-Fi** | 电脑仍可能使用卡流量 | **恢复原优先级** |
 
-禁止流量只停用模块的 USB 网卡，不修改 SIM、APN 或独立短信串口。**模块自带的 USB 管理网页也会暂时打不开**，这不等于卡坏了。新版桌面助手在停用或恢复后会只读检查短信控制口，也可在网络页手动重查；检查只发送 `AT+CPMS?`，不读取或删除短信正文。串口应答不代表运营商的新短信已送达；要确认收信，请实际发送一条测试短信，再到短信页刷新查看。手机浏览器不能操作这两个系统设置。[详细中文使用说明](docs/使用说明.md) · [2.0.4 更新说明](docs/RELEASE-v2.0.4.md)
+禁止流量只停用模块的 USB 网卡，不修改 SIM、APN 或独立短信串口。**模块自带的 USB 管理网页也会暂时打不开**，这不等于卡坏了。新版桌面助手在停用或恢复后会只读检查短信控制口，也可在网络页手动重查；检查只发送 `AT+CPMS?`，不读取或删除短信正文。串口应答不代表运营商的新短信已送达；要确认收信，请实际发送一条测试短信，再到短信页刷新查看。手机浏览器不能操作这两个系统设置。[详细中文使用说明](docs/使用说明.md) · [2.1.0 更新说明](docs/RELEASE-v2.1.0.md)
 
 ## 手机和平板
 
@@ -31,12 +33,12 @@ DJI 4G Assistant 是第一代大疆 4G 模块及部分兼容 USB LTE 模块的 W
 
 ## 下载文件怎么选
 
-Releases 页面中的文件用途如下：
+在 Releases 页面找 **Windows x64** 的 `.exe`。上方链接对应正式版 **2.1.0**；这个版本的文件名没有写 Windows，也是 Windows 版。
 
 | 文件 | 用途 | 是否需要下载 |
 | --- | --- | --- |
-| `DJI-4G-Assistant-Setup-版本号-x64.exe` | 正式安装版，会创建桌面和开始菜单快捷方式 | **普通用户下载这个** |
-| `DJI-4G-Assistant-Portable-版本号-x64.exe` | 不安装，下载后直接双击运行，适合临时测试或放在 U 盘 | 可选 |
+| 文件名含 `Setup`，以 `x64.exe` 结尾 | Windows 安装版，创建桌面和开始菜单快捷方式 | **普通用户下载这个** |
+| 文件名含 `Portable`，以 `x64.exe` 结尾 | Windows 免安装版，双击运行，适合临时测试或放在 U 盘 | 可选 |
 | `.exe.blockmap`（旧版发布页可能出现） | 打包工具生成的数据文件，不能单独运行；新版不再发布 | **不要下载** |
 | `SHA256SUMS.txt` | 核对安装包与清单是否一致；单独的哈希不能证明来源 | 可选 |
 | `SHA256SUMS.txt.minisig`（如有） | 验证清单签名，需可信公钥 | 可选 |
@@ -53,6 +55,12 @@ Releases 页面中的文件用途如下：
 - **切换 eSIM：** 打开“eSIM”，在目标套餐上点击“切换到此套餐”并确认。程序随后只读核对当前 ICCID/IMSI，并区分“已切换”“网络注册中”和“卡号尚未变化”。
 - **下载 eSIM：** 展开“下载新套餐”，粘贴套餐商给你的完整 `LPA:1$...` 激活码后确认。
 - **检查 Windows 上网：** 打开“网络”，检查 USB 网卡、IPv4、网关和 DHCP；再到“概览”检查蜂窝注册状态。USB 网卡已连接不代表 SIM 已注册或互联网已经可用。
+
+### 开发中的 Windows 版（以下改动尚未包含在上方 2.0.4 安装包中）
+
+- **网络出口：** 网络页分开显示 IPv4 与 IPv6 默认出口。展开“查看指定地址的选路”可查看 Windows 对两个示例地址的路由选择。只查本机路由表，不测速。Wi-Fi 优先仍允许回落到模块；使用代理的应用也可能走不同的路径。
+- **换卡防误发：** 发短信或拨号前复核当前 SIM，无法确认原卡就停止。长短信可能已有部分提交，请先核对。草稿只在本次运行期间按卡暂存，最多保留四张非当前卡，退出软件即清除。升级后请刷新已打开的网页。
+- **通话声音：** 只为唯一一通已接通的语音电话建立声音。通话保持、出现第二路语音或无法确认同一通话时，检查本机声音状态。停止声音不等于挂断，计费中的电话请主动挂断。
 
 程序启动后会自动寻找模块、AT 端口和空闲网页端口，不需要手工填写 `COM5`。拨号、接听、挂断和刷新等日常操作直接执行；eSIM 删除、USB 模式、原始模块转换等高风险操作仍会要求确认。
 
@@ -240,7 +248,11 @@ npm run build
 
 推送 `v*` 标签后，GitHub Actions 会自动构建 Windows 安装版、免安装版和 SHA256 校验文件。iOS 工作流仅构建实验性远程客户端，构建成功不表示支持模块直插。开发者测试见 [iOS 状态与实验性远程客户端](docs/iOS安装说明.md)。
 
-## English
+开发者另见 [Tauri 实验版说明](lab/tauri/README.md)。
+
+## DJI 4G Assistant for Windows (x64)
+
+Download the **Setup** installer or **Portable** executable from [Releases](https://github.com/Northfish0311/DJI-4G-Assistant/releases). Plug the USB modem into your Windows PC. A phone or tablet is optional.
 
 Windows x64 releases bundle the optional Go/WASAPI audio engine. Enable **Windows native audio (experimental)** in Calls on the desktop. The browser path remains the default. The call timeline shows observed events, not proof of network failure or delivery of audio to the remote phone.
 

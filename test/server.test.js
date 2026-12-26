@@ -144,14 +144,17 @@ test("sender passes structured PDU segments to the packaged PowerShell helper in
       assert.equal(queued, true); assert.equal(args[0], "-File");
       assert.equal(path.basename(args[1]), "send-sms.ps1"); assert.ok(fs.existsSync(args[1]));
       assert.equal(args[2], "COM9");
-      const parts = JSON.parse(Buffer.from(args[3], "base64").toString("utf8")).pdus;
+      const {pdus:parts,expectedCard} = JSON.parse(Buffer.from(args[3], "base64").toString("utf8"));
+      assert.equal(expectedCard, "a".repeat(64));
       assert.equal(parts.length, 2); assert.ok(parts.every(x => /^[0-9A-F]+$/.test(x.pdu)));
       assert.ok(timeout >= 2 * 70000);
       invoked = true;
       return {ok:true, stdout:JSON.stringify({status:"submitted",submittedSegments:2,totalSegments:2})};
     }});
   vm.runInContext(source.slice(source.indexOf("function sendSms("), source.indexOf("function ussdCode(")), ctx);
-  assert.equal((await ctx.sendSms("COM9", "10086", "A".repeat(100))).status, "submitted");
+  assert.equal((await ctx.sendSms("COM9", "10086", "A".repeat(100))).code, "CARD_UNVERIFIED");
+  assert.equal(invoked,false);
+  assert.equal((await ctx.sendSms("COM9", "10086", "A".repeat(100), "a".repeat(64))).status, "submitted");
   assert.equal(invoked,true);
 });
 

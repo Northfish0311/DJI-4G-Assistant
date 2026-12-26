@@ -26,7 +26,7 @@ function renderCallHistory() {
     const direction = call.direction === "incoming" ? t("incomingCall") : t("outgoingCall");
     return `<article class="call-history-row">
       <span class="call-history-direction ${escapeHtml(call.direction)}">${escapeHtml(direction.slice(0, 1))}</span>
-      <div><strong>${escapeHtml(call.number || t("numberUnavailable"))}</strong><span>${escapeHtml(direction)} · ${escapeHtml(callStateText(call))}</span></div>
+      <div><strong>${escapeHtml(maskPhone(call.number) || t("numberUnavailable"))}</strong><span>${escapeHtml(direction)} · ${escapeHtml(callStateText(call))}</span></div>
       <time>${escapeHtml(time)}</time>
     </article>`;
   }).join("");

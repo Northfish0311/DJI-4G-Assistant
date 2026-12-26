@@ -12,7 +12,7 @@ function fixture(options = {}) {
   const feedback = [], requests = [];
   let starts = 0;
   const context = vm.createContext({ state, localAudioBridgeHost: true, AbortSignal,
-    t: (key, params) => key + (params?.reason || ""), setCallFeedback: (...args) => feedback.push(args),
+    maskPhone: value => String(value || ""), maskText: value => String(value || ""), t: (key, params) => key + (params?.reason || ""), setCallFeedback: (...args) => feedback.push(args),
     refreshAudioDeviceOptions: async () => [], apiHeaders: value => value,
     fetch: async (url, request) => { requests.push({ url, request }); return { ok: true, json: async () => ({ ok: true, prepared: true }) }; },
     startAudioBridge: async () => { starts++; return true; },
@@ -105,7 +105,8 @@ test("capability refresh is shared and a late old-card reply cannot repopulate t
 });
 
 test("hidden windows still track existing calls and explicit refreshes, but pause idle polling", async () => {
-  const refreshSource = source.slice(source.indexOf("async function refreshCallStatusQuietly("), source.indexOf("function toggleCallMonitoring("));
+  const refreshSource = source.slice(source.indexOf("function callObservationTime()"), source.indexOf("function createCallEvidence()"))
+    + source.slice(source.indexOf("async function refreshCallStatusQuietly("), source.indexOf("function toggleCallMonitoring("));
   const state = { cardEpoch: 1, callMonitoring: true, busy: false, callStatusData: { voiceCalls: [] } };
   let reads = 0, renders = 0;
   const context = vm.createContext({ state, document: { hidden: true }, Date,
@@ -216,11 +217,55 @@ function audioFixture(endDuringRoute = false) {
     renderAudioDeviceOptions: list => ({ systemInputs: list.filter(device => device.kind === "audioinput" && !/AC Interface/.test(device.label)), systemOutputs: list.filter(device => device.kind === "audiooutput" && !/AC Interface/.test(device.label)) }),
     isModuleAudioDevice: device => /AC Interface/.test(device.label), t: key => key,
     syncCallButtons() {}, setCallFeedback() {}, append() {}, apiHeaders: value => value,
-    fetch: async (url) => { writes.push(url); if (endDuringRoute && url.startsWith("/api/voice-route-start")) state.callStatusData.voiceCalls = []; return { ok: true, json: async () => ({ ok: true }) }; },
+    fetch: async (url) => {
+      if (url.startsWith("/api/call-status?")) return { ok:true, json:async () => ({ok:true, ...state.callStatusData}) };
+      writes.push(url);
+      if (endDuringRoute && url.startsWith("/api/voice-route-start")) state.callStatusData.voiceCalls = [];
+      return { ok:true, json:async () => ({ok:true}) };
+    },
   });
   vm.runInContext(bridgeSource, context);
   return { state, streams, sinks, writes, captures, context, devices, elements };
 }
+
+test("held, pending and multiple voice calls never open a microphone or start routing", async () => {
+  for (const variant of ["held", "pending", "multiple"]) {
+    const f = audioFixture();
+    const calls = f.state.callStatusData.voiceCalls;
+    if (variant === "held") calls[0].state = "held";
+    if (variant === "pending") calls[0].statusPending = true;
+    if (variant === "multiple") calls.push({...calls[0], id: 9, state: "waiting"});
+    assert.equal(await f.context.startAudioBridge(), false, variant);
+    assert.deepEqual(f.writes, []);
+    assert.deepEqual(f.captures, []);
+  }
+});
+
+test("fresh CLCC at audio handoff stops a replaced call without playback, hangup or redial", async () => {
+  for (const native of [false, true]) {
+    const f = audioFixture();
+    let stopped = 0, played = 0, verified = 0;
+    f.context.Audio.prototype.play = async () => { played++; };
+    f.state.windowsVoiceEnabled = native;
+    f.context.windowsVoice = { start: async () => ({ok:true}), stop: async () => { stopped++; } };
+    f.context.fetch = async (url, opts) => {
+      f.writes.push(url);
+      if (url.startsWith("/api/call-status?")) {
+        verified++;
+        return {ok:true, json:async () => ({ok:true,voiceCalls:[{id:7,direction:"outgoing",state:"active"}]})};
+      }
+      if (url.startsWith("/api/voice-route-start")) assert.equal(JSON.parse(opts.body).callId, 5);
+      return {ok:true, json:async () => ({ok:true})};
+    };
+    assert.equal(await f.context.startAudioBridge(), false);
+    assert.equal(verified, 1);
+    assert.equal(played, 0);
+    assert.equal(stopped, native ? 1 : 0);
+    assert.ok(f.streams.every(s => s.stopped));
+    assert.equal(f.writes.at(-1), "/api/voice-route-stop");
+    assert.equal(f.writes.some(x => x.includes("call-action")), false);
+  }
+});
 
 test("an active Windows bridge does not also open a browser microphone, and process loss tears it down", async () => {
   const f=audioFixture();

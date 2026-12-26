@@ -9,12 +9,13 @@ const source = readAppSource();
 function harness() {
   const elements = new Map();
   const state = {busy: true, atPort: "COM5", callActionsEnabled: true, cardReady: true, callStatusData: {ok: true, voiceCalls: [{state: "incoming"}]}};
+  state.cardSignature = "b".repeat(64);
   const requests = [], busyChanges = [];
   const context = vm.createContext({
     state, localAudioBridgeHost: false,
     document: {querySelector(id) {if (!elements.has(id)) elements.set(id, {value: "10086", options: []});return elements.get(id);}},
     renderCallGuidance() {}, parseDialInput: value => ({compact: value}),
-    cancelPendingPostDial() {}, setCallFeedback() {}, t: key => key, append() {},
+    maskPhone: value => String(value || ""), maskText: value => String(value || ""), cancelPendingPostDial() {}, setCallFeedback() {}, t: key => key, append() {},
     prepareLocalCallAudio: async () => {}, armAutomaticCallAudio() {},
     portInput: {value: "COM5"}, apiHeaders: value => value, AbortSignal,
     setTimeout: fn => {fn();}, refreshCallStatusQuietly: async () => {},
@@ -63,6 +64,16 @@ test("changing card or port during preflight cancels dial and answer before the 
       assert.equal(ui.state.callActionInFlight, false);
     }
   }
+});
+
+test("dial targets the selected card, never a replacement detected during preparation", async () => {
+  const ui = harness();
+  ui.state.busy = false;
+  await ui.context.runCallAction("dial");
+  assert.equal(ui.requests[0].expectedCard, "b".repeat(64));
+  ui.context.prepareLocalCallAudio = async () => { ui.state.cardSignature = "c".repeat(64); };
+  await ui.context.runCallAction("dial");
+  assert.equal(ui.requests.length, 1);
 });
 
 test("an idle-check rejection is shown with its own message, not the raw modem error", async () => {

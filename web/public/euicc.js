@@ -21,7 +21,7 @@ function shortEid(value) {
   return eid.length > 6 ? `•••• ${eid.slice(-6)}` : eid || "--";
 }
 
-function cardIdText(value) { return state.revealCardIds ? String(value || "--") : shortEid(value); }
+function cardIdText(value) { return state.revealCardIds && !state.privacyMode ? String(value || "--") : shortEid(value); }
 
 function activeEuicc() {
   return state.euiccInventory.find((item) => item.eid === state.activeEid) || null;

@@ -20,6 +20,7 @@ function harness() {
     nativeCompanion: false, window: {}, Map,
     localStorage: {getItem: () => 'en'}, navigator: {language: 'en'},
     document: {querySelector: element},
+maskPhone: value => String(value || ''), maskText: value => String(value || ''),
     renderSmsStorage: storage => {stats.storage = storage;}, parseSmsStorageText: () => null,
     updateSmsComposer() {}, renderSmsRefreshState: () => {stats.refresh++;},
   });

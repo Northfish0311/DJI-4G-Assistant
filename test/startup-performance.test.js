@@ -109,6 +109,51 @@ test("card monitoring skips unrelated pages but remains active for card workflow
   assert.ok(ui.actions.includes("/api/card-status?port=COM5"));
 });
 
+test("network view retries a stale COM port twice, then waits for recovery or a port change", async () => {
+  const ui = startup();
+  await ui.context.quickStart();
+  ui.state.started = true;
+  ui.view.id = "network";
+  let scans = 0, ready = false, ports = "COM5";
+  let routeReads = 0;
+  ui.context.refreshDefaultRoute = async () => {routeReads++;};
+  ui.context.requestAction = async () => ({data:{stdout:ports}});
+  ui.context.quickStart = async () => {scans++;};
+  ui.context.fetchJson = async () => ({ok:ready, ready, signature:"test-card"});
+  vm.runInContext(automation.slice(automation.indexOf("async function monitorCard()"), automation.indexOf("async function sendAt()")),ui.context);
+  await ui.context.monitorCard();
+  assert.equal(scans,0);
+  for (let n=0; n<8; n++) await ui.context.monitorCard();
+  assert.equal(scans,2);
+  ready=true;
+  await ui.context.monitorCard();
+  assert.equal(ui.state.discoveryRetries,0);
+  ports="COM6";
+  ui.state.callStatusData={voiceCalls:[{state:"active"}]};
+  await ui.context.monitorCard();
+  assert.equal(scans,2);
+  ui.state.callStatusData=null;
+  await ui.context.monitorCard();
+  assert.equal(scans,3);
+  assert.equal(routeReads,1);
+});
+
+test("a voice call starting while port enumeration is pending prevents a recovery scan", async () => {
+  const ui = startup();
+  await ui.context.quickStart();
+  ui.state.started=true;
+  let scans=0;
+  ui.context.requestAction=async()=>{
+    ui.state.callStatusData = {callStateUncertain:true};
+    return {data:{stdout:"COM6"}};
+  };
+  ui.context.quickStart=async()=>{scans++;};
+  vm.runInContext(automation.slice(automation.indexOf("async function monitorCard()"), automation.indexOf("async function sendAt()")),ui.context);
+  await ui.context.monitorCard();
+  assert.equal(scans,0);
+  assert.equal(ui.state.portsSignature,"COM5");
+});
+
 test("each expensive view loads once on first visit and is not preloaded by overview", async () => {
   const ui = startup();
   await ui.context.quickStart();

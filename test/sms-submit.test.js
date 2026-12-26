@@ -19,6 +19,15 @@ test("Windows SMS submission stops at terminal replies and never automatically r
     {parts:1, chunks:[ok, prompt, "+CMGS: invalid\r\nOK\r\n"], status:"unconfirmed", count:0, submits:1},
   ];
   const script = path.join(__dirname, "fixtures", "fake-sms-port.ps1");
+  const expectedCard = require("node:crypto").createHash("sha256").update("8900000000000000001").digest("hex");
+  const original = "+QCCID: 8900000000000000001\r\nOK\r\n", other = original.replace("1", "2");
+  cases.push(
+    {parts:1, cards:[other], chunks:[ok,prompt,ack], status:"not-submitted", count:0, submits:0, code:"CARD_CHANGED"},
+    {parts:1, cards:["ERROR\r\n"], chunks:[ok,prompt,ack], status:"not-submitted", count:0, submits:0, code:"CARD_UNVERIFIED"},
+    {parts:1, cards:[original.replace("OK","ERROR")], chunks:[ok,prompt,ack], status:"not-submitted", count:0, submits:0, code:"CARD_UNVERIFIED"},
+    {parts:2, cards:[original,other], chunks:[ok,prompt,ack,prompt,ack], status:"not-submitted", count:1, submits:1, code:"CARD_CHANGED"},
+  );
+  for (const c of cases) c.expectedCard = expectedCard;
   const output = execFileSync("powershell.exe", ["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",script],
     {input: JSON.stringify(cases), encoding:"utf8", windowsHide:true, timeout:30000});
   const results = JSON.parse(output.replace(/^\uFEFF/, ""));
@@ -33,6 +42,11 @@ test("Windows SMS submission stops at terminal replies and never automatically r
     if (c.status === "rejected") assert.equal(reads, c.chunks.length, "must not poll again after rejection");
     const api = smsSubmitResult({ok:true, stdout:JSON.stringify(result)}, c.parts);
     assert.equal(api.status, c.status); assert.equal(api.ok, c.status === "submitted");
+    if (c.code) {
+      assert.equal(api.code, c.code);
+      assert.equal(writes.filter(x => x.startsWith("AT+CMGS=")).length, c.submits);
+      assert.doesNotMatch(JSON.stringify(api), /890000000000000/);
+    }
   });
 });
 

@@ -18,6 +18,7 @@ function harness(nativeCompanion = false) {
     Map, localStorage: { getItem: () => "en" }, navigator: { language: "en" },
     document: { querySelector: element },
     renderSmsStorage: () => {}, parseSmsStorageText: () => null, updateSmsComposer: () => {}, renderSmsRefreshState: () => {},
+    maskPhone: value => String(value || ""), maskText: value => String(value || ""),
   });
   const fragment = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
   vm.runInContext([

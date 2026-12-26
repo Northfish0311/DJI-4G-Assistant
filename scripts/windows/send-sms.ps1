@@ -1,5 +1,7 @@
 param([string]$PortName, [string]$Payload)
 
+. (Join-Path $PSScriptRoot 'sending-card.ps1')
+
 function Read-SmsReply($Port, [string]$Phase, [int]$TimeoutMs) {
   $timer = [Diagnostics.Stopwatch]::StartNew()
   $pending = ''
@@ -29,12 +31,13 @@ function Read-SmsReply($Port, [string]$Phase, [int]$TimeoutMs) {
   return @{ kind = 'incomplete' }
 }
 
-function Invoke-SmsSubmit($Port, [object[]]$Pdus, [int]$ModeMs = 8000, [int]$PromptMs = 10000, [int]$SubmitMs = 60000) {
+function Invoke-SmsSubmit($Port, [object[]]$Pdus, [int]$ModeMs = 8000, [int]$PromptMs = 10000, [int]$SubmitMs = 60000, [string]$ExpectedCard) {
   $result = @{ status = 'not-submitted'; submittedSegments = 0; totalSegments = $Pdus.Count; modemError = $null }
   $cancelEntry = $false
   try {
     $Port.Open()
-    $Port.DiscardInBuffer()
+    $cardError = Get-SendingCardError $Port $ExpectedCard
+    if ($cardError) { $result.code = $cardError; return $result }
     $Port.WriteLine('AT+CMGF=0')
     $reply = Read-SmsReply $Port mode $ModeMs
     if ($reply.kind -ne 'ready') {
@@ -42,6 +45,10 @@ function Invoke-SmsSubmit($Port, [object[]]$Pdus, [int]$ModeMs = 8000, [int]$Pro
       return $result
     }
     foreach ($item in $Pdus) {
+      if ($result.submittedSegments -gt 0) {
+        $cardError = Get-SendingCardError $Port $ExpectedCard
+        if ($cardError) { $result.code = $cardError; return $result }
+      }
       $cancelEntry = $true
       $Port.WriteLine(('AT+CMGS={0}' -f $item.length))
       $reply = Read-SmsReply $Port prompt $PromptMs
@@ -83,5 +90,5 @@ if ($MyInvocation.InvocationName -ne '.') {
   $port = [IO.Ports.SerialPort]::new($PortName, 115200, 'None', 8, 'One')
   $port.NewLine = [string][char]13
   $port.WriteTimeout = 1800
-  Invoke-SmsSubmit $port @($request.pdus) | ConvertTo-Json -Compress
+  Invoke-SmsSubmit $port @($request.pdus) -ExpectedCard $request.expectedCard | ConvertTo-Json -Compress
 }

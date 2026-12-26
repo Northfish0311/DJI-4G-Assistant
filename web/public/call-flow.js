@@ -58,7 +58,8 @@ function syncCallButtons() {
   if (dial) dial.disabled = locked || state.postDialRunning || state.callStatusReadError || state.callStatusData?.ok !== true || Boolean(call) || !parseDialInput(document.querySelector("#callNumberInput").value);
   if (dtmf) dtmf.disabled = locked || state.postDialRunning || !connected;
   if (callerId) callerId.disabled = locked || state.callStatusData?.callerIdEnabled === true;
-  if (startAudio) startAudio.disabled = state.audioBridgeStarting || Boolean(state.audioBridge) || !connected || !audioReady;
+  if (startAudio) startAudio.disabled = state.audioBridgeStarting || Boolean(state.audioBridge) || !connected ||
+    call.state !== "active" || state.callStatusData.voiceCalls.filter(c => c.state !== "disconnected").length !== 1 || !audioReady;
   if (stopAudio) stopAudio.disabled = !state.audioBridge && !state.callStatusData?.voiceRouteActive;
   if (refreshAudioDevices) refreshAudioDevices.disabled = !localAudioBridgeHost || state.audioBridgeStarting || Boolean(state.audioBridge) || !connected;
   if (microphoneSelect) microphoneSelect.disabled = !localAudioBridgeHost || state.audioBridgeStarting || Boolean(state.audioBridge) || !microphoneSelect.options.length;
@@ -138,17 +139,22 @@ async function runPendingPostDial(call) {
 function renderCallStatus(data, requestedAt) {
   if (data?.ok === false) {state.callStatusReadError = true; syncCallButtons(); return;}
   data = { ...data, callerIdEnabled: data?.callerIdEnabled ?? state.callStatusData?.callerIdEnabled ?? state.callCapabilityData?.callerIdEnabled ?? null };
-  const receivedCall = data?.voiceCalls?.find(call => !call.statusPending && call.state !== "disconnected") || null;
+  const live = data?.voiceCalls?.filter(call => !call.statusPending && call.state !== "disconnected") || [];
+  const receivedCall = live[0] || null;
   // Missing CPAS is unknown, not idle. Keep the last call clearly marked as pending.
   const pending = !receivedCall && data?.activity !== 0 && Boolean(
     [3, 4].includes(data?.activity) || state.lastVoiceCall || state.audioBridge || state.audioBridgeStarting || data?.voiceRouteActive || state.automaticCallAudio,
   );
   const call = receivedCall || (pending && state.lastVoiceCall ? { ...state.lastVoiceCall, statusPending: true } : null);
-  data = { ...data, voiceCalls: receivedCall ? data.voiceCalls : call ? [call] : [], callStateUncertain: pending };
+  data = { ...data, voiceCalls: receivedCall ? live : call ? [call] : [], callStateUncertain: pending };
   state.callStatusReadError = pending;
   state.callStatusData = data;
   const endedCall = !call && !pending && Boolean(state.lastVoiceCall);
   if (receivedCall) {
+    if ((call.state !== "active" || live.length !== 1) && (state.audioBridge || state.audioBridgeStarting)) {
+      stopAudioBridge();
+      state.automaticCallAudio = null;
+    }
     if (!state.callEvidence || state.lastVoiceCall?.id !== call.id || state.lastVoiceCall?.direction !== call.direction) {
       if (state.callEvidence && (state.audioBridge || state.audioBridgeStarting)) {
         // A call can be replaced between two polls without an idle snapshot.
@@ -204,7 +210,7 @@ function renderCallStatus(data, requestedAt) {
   stage.dataset.state = pending ? "pending" : call?.state || "idle";
   document.querySelector("#callStateLabel").textContent = pending ? t("callChecking") : call ? callStateText(call) : t("callIdle");
   document.querySelector("#callDirectionLabel").textContent = call ? (call.direction === "incoming" ? t("incomingCall") : t("outgoingCall")) : pending ? t("notChecked") : t("noActiveCall");
-  document.querySelector("#callNumber").textContent = call?.number || (call ? t("numberUnavailable") : "--");
+  document.querySelector("#callNumber").textContent = maskPhone(call?.number) || (call ? t("numberUnavailable") : "--");
   document.querySelector("#callMeta").textContent = pending ? t("callStatePending") : call ? `${t("callId", { id: call.id })} · ${callStateText(call)}` : t("waitingForCall");
   document.querySelector("#callerIdState").textContent = data?.callerIdEnabled === true ? t("callerIdOn") : data?.callerIdEnabled === false ? t("callerIdOff") : t("notChecked");
   if (call?.state === "incoming" || call?.state === "waiting") {
@@ -215,17 +221,22 @@ function renderCallStatus(data, requestedAt) {
     renderConnectionState();
   }
   syncCallButtons();
-  if (receivedCall) connectAutomaticCallAudio(receivedCall);
+  if (live.length === 1) connectAutomaticCallAudio(receivedCall);
+}
+
+// Compare only local observation times, never clocks from different processes.
+function callObservationTime() {
+  return globalThis.performance?.now() ?? Date.now();
 }
 
 function createCallEvidence() {
-  const start = Date.now();
+  const start = callObservationTime();
   const lastSignal = [null, null];
   return {
     connectedAt: null, audio: null, signals: [null, null], events: [],
     mark(key) {
       if (this.events.length === 48) this.events.splice(12, 1);
-      this.events.push({ms: Math.max(0, Date.now() - start), key});
+      this.events.push({ms: Math.max(0, callObservationTime() - start), key});
     },
     signal(index, detected) {
       this.signals[index] ||= detected;
@@ -235,7 +246,7 @@ function createCallEvidence() {
     },
     fault() {
       if (this.faultAt != null) return;
-      this.faultAt = Date.now();
+      this.faultAt = callObservationTime();
       this.mark("traceAudioFault");
     },
   };
@@ -297,7 +308,7 @@ async function refreshCallStatusQuietly(force = false) {
   const cadence = state.automaticCallAudio || state.callStatusData?.callStateUncertain || state.callStatusData?.voiceCalls?.length ? 1000 : 3500;
   if (!force && Date.now() - (state.lastCallReadStarted || 0) < cadence) return;
   state.lastCallReadStarted = Date.now();
-  const requestedAt = state.lastCallReadStarted;
+  const requestedAt = callObservationTime();
   state.callRefreshInFlight = true;
   const epoch = state.cardEpoch;
   try {
@@ -351,6 +362,8 @@ async function runCallAction(action) {
       setCallFeedback(t("invalidCallNumber"), "error");
       return;
     }
+    body.expectedCard = state.cardSignature;
+    if (!body.expectedCard) {setCallFeedback(t("sendingCardUnknown"), "error"); return;}
     body.number = dial.compact;
     body.confirm = "DIAL";
     label = t("dialCall");
@@ -389,6 +402,10 @@ async function runCallAction(action) {
     if (["dial", "answer"].includes(action)) {
       await prepareLocalCallAudio(action);
       if (!stillCurrent()) throw new Error(t("cardChangedRetry"));
+      if (action === "dial" && body.expectedCard !== state.cardSignature) {
+        setCallFeedback(t("sendingCardChanged"), "error");
+        return;
+      }
     }
     const port = encodeURIComponent(portName);
     const res = await fetch(`/api/call-action?port=${port}`, {
@@ -417,7 +434,9 @@ async function runCallAction(action) {
       if (data.voiceNetwork) renderVoiceNetwork(data.voiceNetwork);
       const detail = data.voiceNetwork?.diagnosis && data.voiceNetwork.diagnosis !== "VOICE_NETWORK_UNVERIFIED" ? voiceNetworkText(data.voiceNetwork)
         : data.voiceNetwork?.lastFailure ? t("voiceFailureReason", { reason: data.voiceNetwork.lastFailure }) : "";
-      const guardMessage = data.code === "CALL_ACTIVE" ? t("callBusyBeforeAction")
+      const guardMessage = data.code === "CARD_CHANGED" ? t("sendingCardChanged")
+        : data.code === "CARD_UNVERIFIED" ? t("sendingCardUnknown")
+        : data.code === "CALL_ACTIVE" ? t("callBusyBeforeAction")
         : data.code === "CALL_STATUS_UNAVAILABLE" ? t("callIdleUnknown") : "";
       setCallFeedback(guardMessage || detail || (res.status === 502 || /(^|\r?\n)(ERROR|NO CARRIER)(\r?\n|$)/i.test(raw) ? t("callRejected") : (data.error || t("callRequestFailed"))), "error");
     }

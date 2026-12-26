@@ -23,9 +23,17 @@ test("two signal monitors distinguish speech from silence and release both taps 
   stop();assert.deepEqual([disconnected,closed,cleared],[4,1,1]);assert.equal(els.get("#audioSignals").hidden,true);
 });
 test("default IPv4 label does not guess when no route, read failure or equal priorities occur", () => {
-  let text;const state={},c=vm.createContext({state,document:{querySelector:()=>({set textContent(v){text=v;}})},t:(k,p)=>k+(p?.names||"")});
+  const details = {defaultRouteName6:{},routeTarget4:{},routeTarget6:{}};
+  let text;const state={},c=vm.createContext({state,document:{getElementById:id=>details[id],querySelector:()=>({set textContent(v){text=v;}})},t:(k,p)=>k+(p?.names||"")});
   vm.runInContext(source.slice(source.indexOf("function renderDefaultRoute("),source.indexOf("function smsStatus(")),c);
   for(const [names,label] of [[undefined,"--"],[null,"routeUnavailable"],[[],"routeAbsent"],[["WLAN"],"WLAN"],[["USB","WLAN"],"routeTieUSB / WLAN"]]){
     state.routeNames=names;c.renderDefaultRoute();assert.equal(text,label);
   }
+  state.routeKind="module";
+  state.routeDetails={ipv6:{names:[]},target4:{names:["VPN"],kind:"vpn"},target6:{names:null}};
+  c.renderDefaultRoute();
+  assert.equal(text,"routeTieUSB / WLAN");
+  assert.equal(details.defaultRouteName6.textContent,"routeAbsent");
+  assert.equal(details.routeTarget4.textContent,"VPN · routeKindVpn");
+  assert.equal(details.routeTarget6.textContent,"routeUnavailable");
 });

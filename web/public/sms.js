@@ -174,14 +174,19 @@ function renderTraffic(text, freshSample = true) {
 }
 
 function renderDefaultRoute() {
-  const names = state.routeNames, kind = state.routeKind;
-  // A bare adapter name ("Meta", "WLAN") does not tell anyone whether the module carries
-  // the traffic, so name the egress type next to it.
-  const kindLabel = names && names.length && kind && kind !== "unknown"
-    ? t("routeKind" + kind.charAt(0).toUpperCase() + kind.slice(1)) : "";
-  const text = names === undefined ? "--" : !names ? t("routeUnavailable") :
-    names.length > 1 ? t("routeTie", {names:names.join(" / ")}) : names[0] || t("routeAbsent");
-  document.querySelector("#defaultRouteName").textContent = kindLabel ? `${text} · ${kindLabel}` : text;
+  const label = (names, kind) => {
+    if (names === undefined) return "--";
+    if (!names) return t("routeUnavailable");
+    if (!names.length) return t("routeAbsent");
+    if (names.length > 1) return t("routeTie", {names:names.join(" / ")});
+    if (!kind || kind === "unknown") return names[0];
+    return names[0] + " · " + t("routeKind" + kind.charAt(0).toUpperCase() + kind.slice(1));
+  };
+  for (const [id, key] of [["defaultRouteName6","ipv6"],["routeTarget4","target4"],["routeTarget6","target6"]]) {
+    const route = state.routeDetails?.[key];
+    document.getElementById(id).textContent = label(route?.names, route?.kind);
+  }
+  document.querySelector("#defaultRouteName").textContent = label(state.routeNames, state.routeKind);
 }
 
 function renderTrafficSyncState() {
@@ -340,7 +345,7 @@ function updateSmsComposer() {
   input.setAttribute("aria-invalid", String(Boolean(number) && !validNumber));
   const replying = !state.smsNewDraft && Boolean(state.smsActiveSender) && validNumber;
   document.querySelector("#smsRecipientRow").hidden = replying;
-  document.querySelector("#smsReplyTarget").textContent = replying ? t("replyTo", {number}) : "";
+  document.querySelector("#smsReplyTarget").textContent = replying ? t("replyTo", {number: maskPhone(number)}) : "";
   document.querySelector("#smsMessageInput").placeholder = t(replying ? "replyMessage" : "writeMessage");
   document.querySelector("#smsSendHint").hidden = state.smsSendEnabled;
 }
@@ -539,7 +544,7 @@ function renderSms(text, data = {}) {
     const draft = state.smsDrafts.get(sender)?.message;
     const matching = query && messages.find(m => containsQuery(m.body));
     const preview = matching ? matching.body : query && draft && containsQuery(draft) ? draft : messages.length ? messages.at(-1).body : t("draftKept");
-    return `<button class="sms-thread" data-sms-thread="${escapeHtml(sender)}" aria-pressed="${sender === state.smsActiveSender && !state.smsNewDraft}"><span class="thread-avatar" aria-hidden="true">${escapeHtml(sender.replace(/\D/g, "").slice(-2) || "SMS")}</span><span class="thread-copy"><strong>${highlightSmsText(sender || t("unknown"), query)}</strong><small>${highlightSmsText(smsSearchPreview(preview, query), query)}</small><em data-draft-for="${escapeHtml(sender)}" ${draft ? "" : "hidden"}>${t("draftLabel")}</em></span><span class="thread-count ${unread ? "has-unread" : ""}" aria-label="${escapeHtml(t(unread ? "unreadCount" : "conversationMessages", {count: unread || messages.length}))}">${unread || messages.length}</span></button>`;
+    return `<button class="sms-thread" data-sms-thread="${escapeHtml(sender)}" aria-pressed="${sender === state.smsActiveSender && !state.smsNewDraft}"><span class="thread-avatar" aria-hidden="true">${escapeHtml(sender.replace(/\D/g, "").slice(-2) || "SMS")}</span><span class="thread-copy"><strong>${highlightSmsText(maskPhone(sender) || t("unknown"), query)}</strong><small>${highlightSmsText(smsSearchPreview(preview, query), query)}</small><em data-draft-for="${escapeHtml(sender)}" ${draft ? "" : "hidden"}>${t("draftLabel")}</em></span><span class="thread-count ${unread ? "has-unread" : ""}" aria-label="${escapeHtml(t(unread ? "unreadCount" : "conversationMessages", {count: unread || messages.length}))}">${unread || messages.length}</span></button>`;
   }).join("") || escapeHtml(query ? t("noMatchingThreads") : t(state.smsLastRead ? "smsNoConversations" : "noSms"));
   if (threads.dataset.markup !== threadHtml) {
     const threadTop = threads.scrollTop, focusSender = document.activeElement?.dataset.smsThread;
@@ -573,8 +578,8 @@ function renderSms(text, data = {}) {
     const label = match.local ? t("sentThisSession") : t("smsMessageNumber", {value:index});
     const remove = !match.local && state.smsDeleteEnabled ? `<button class="secondary compact sms-remove" data-sms-delete="${escapeHtml(index)}" aria-label="${escapeHtml(t("deleteSms") + " · " + label)}" title="${escapeHtml(t("deleteSms"))}" ${state.busy ? "disabled" : ""}><i data-lucide="trash-2" aria-hidden="true"></i></button>` : "";
     return `<article data-sms-key="${escapeHtml(key)}" class="sms-card ${["sent","unsent"].includes(status.className) ? "outgoing" : "incoming"}">
-      <div class="sms-card-head"><div class="sms-contact"><strong>${highlightSmsText(sender || t("unknown"), query)}</strong></div><span class="sms-status ${status.className}">${escapeHtml(status.label)}</span></div>
-      <p class="sms-body">${highlightSmsText(body, query)}</p>
+      <div class="sms-card-head"><div class="sms-contact"><strong>${highlightSmsText(maskPhone(sender) || t("unknown"), query)}</strong></div><span class="sms-status ${status.className}">${escapeHtml(status.label)}</span></div>
+      <p class="sms-body">${highlightSmsText(maskText(body, 2), query)}</p>
       ${code ? `<div class="sms-code"><span>${t("otpCode")}</span><strong>${escapeHtml(code)}</strong><button class="secondary compact" data-copy-code="${escapeHtml(code)}">${t("copyCode")}</button></div>` : ""}
       <div class="sms-card-foot">${time}<span>${escapeHtml(label)}</span>${remove}</div></article>`;
   }).join("") || escapeHtml(state.smsNewDraft || state.smsDrafts.get(state.smsActiveSender)?.message ? t("newMessageHint") : state.smsLastRead || text.includes("+CPMS:") ? t("smsEmpty") : t("noSmsData"));
@@ -682,21 +687,27 @@ async function sendSmsMessage() {
   if (!state.smsSendEnabled) {setSmsFeedback("smsSendLocked", "error"); return;}
   if (!/^\+?[0-9]{3,20}$/.test(number) || !message || message.length > 480) {setSmsFeedback("invalidSms", "error"); return;}
   const epoch = state.cardEpoch, key = smsDraftKey(), targetPort = state.atPort;
+  const expectedCard = state.cardSignature;
+  if (!expectedCard) {setSmsFeedback("sendingCardUnknown", "error"); return;}
   if (!await confirmOperation({title:t("sendSms"), description:t("smsConfirmDescription"), details:[[t("recipient"), number], [t("message"), message]], confirmLabel:t("sendSms")})) return;
-  if (epoch !== state.cardEpoch) {setSmsFeedback("cardChangedRetry", "error"); return;}
+  if (epoch !== state.cardEpoch || expectedCard !== state.cardSignature) {setSmsFeedback("cardChangedRetry", "error"); return;}
   state.smsSending = true; setBusy(true, "sendSms"); setSmsFeedback("smsSending", "working", {number});
   let posted = false;
   try {
     const found = await requestAction("find-at"); updateSummary(found.text);
     if (epoch !== state.cardEpoch) return;
-    if (!targetPort || state.atPort !== targetPort) {setSmsFeedback("cardChangedRetry", "error"); return;}
+    if (!targetPort || state.atPort !== targetPort || expectedCard !== state.cardSignature) {setSmsFeedback("cardChangedRetry", "error"); return;}
     posted = true;
-    const res = await fetch(`/api/sms-send?port=${encodeURIComponent(state.atPort)}`, {method:"POST", headers:apiHeaders({"content-type":"application/json"}), body:JSON.stringify({number, message, confirm:"SEND"})});
+    const res = await fetch(`/api/sms-send?port=${encodeURIComponent(targetPort)}`, {method:"POST", headers:apiHeaders({"content-type":"application/json"}), body:JSON.stringify({number, message, expectedCard, confirm:"SEND"})});
     const data = await res.json();
     if (epoch !== state.cardEpoch) return;
     append(t("sendSms"), textFromResult(data) || data.status || t("smsUnknown"));
     if (!res.ok || data.ok !== true || data.status !== "submitted") {
       const params = {reason: data.modemError || "ERROR", submitted: data.submittedSegments, total: data.totalSegments};
+      if (["CARD_CHANGED","CARD_UNVERIFIED"].includes(data.code)) {
+        setSmsFeedback(data.submittedSegments > 0 ? "smsCardPartial" : data.code === "CARD_CHANGED" ? "sendingCardChanged" : "sendingCardUnknown", "error", params);
+        return;
+      }
       const key = res.status === 401 ? "tokenRequired" : res.status === 403 ? "smsSendLocked" : res.status === 400 ? "invalidSms"
         : data.status === "rejected" ? "smsRejected" : data.status === "not-submitted" ? "smsBeforeSubmit"
         : Number.isInteger(data.submittedSegments) ? "smsUnknownParts" : "smsUnknown";

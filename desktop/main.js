@@ -1,7 +1,7 @@
 const fs = require("fs");
 const net = require("net");
 const path = require("path");
-const { app, BrowserWindow, Menu, dialog, ipcMain, session, shell } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, powerMonitor, session, shell } = require("electron");
 const { preferenceHandler } = require("./network-preference");
 const { loadOrCreateConsoleToken, rotateConsoleToken, loadLanAccess, saveLanAccess } = require("../web/pairing");
 const { lanAccessHandler } = require("./lan-access");
@@ -91,7 +91,7 @@ function createWindow(port) {
     minHeight: smokeTest ? 480 : 620,
     show: false,
     backgroundColor: "#f4f6f7",
-    title: "DJI 4G Assistant",
+    title: "DJI 4G Assistant for Windows",
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -199,6 +199,12 @@ async function startDesktop() {
   }));
   const { startServer } = require("../web/server");
   localServer = await startServer();
+  if (!smokeTest) powerMonitor.on("resume", () => {
+    const backend = require("../web/server");
+    backend.resetConsoleAddressCache();
+    backend.invalidateDefaultRoute();
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("dongle:resume");
+  });
   Menu.setApplicationMenu(null);
   createWindow(port);
 }
@@ -217,7 +223,7 @@ if (!hasLock) {
   app.whenReady().then(startDesktop).catch((error) => {
     writeSmokeResult({ ok: false, error: error.stack || error.message });
     console.error("DESKTOP_START_ERROR", error.stack || error.message);
-    if (!smokeTest) dialog.showErrorBox("DJI 4G Assistant could not start", error.stack || error.message);
+    if (!smokeTest) dialog.showErrorBox("DJI 4G Assistant for Windows could not start", error.stack || error.message);
     quitEveryProcess();
   });
 }

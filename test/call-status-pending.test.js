@@ -17,7 +17,7 @@ function fixture() {
   const events = {stops: 0, starts: 0, ended: 0, dtmf: 0, history: []};
   const context = vm.createContext({state, Date, localAudioBridgeHost: true, nativeCompanion: false,
     document: {querySelector: element}, statusPill: element("pill"),
-    t: key => key, callStateText: call => call.state, parseDialInput: value => value,
+    maskPhone: value => String(value || ""), maskText: value => String(value || ""), t: key => key, callStateText: call => call.state, parseDialInput: value => value,
     rememberCall: call => events.history.push(call),
     stopAudioBridge: () => {events.stops++;state.audioBridge = null;state.audioBridgeStarting = false;},
     inspectEndedCall: () => events.ended++, connectAutomaticCallAudio: () => events.starts++,
@@ -136,6 +136,20 @@ test("only a fresh post-fault active read can place an audio fault before the en
     f.render(f.state.callStatusData, time === "none" ? undefined : issued + (time === "after" ? 1 : -1));
     f.render({ok:true, activity:0, voiceCalls:[]});
     assert.equal(f.state.lastCallReport.order,time==="after"?"traceAudioFirst":"traceUnclear");
+  }
+});
+
+test("hold or a second voice leg releases only audio, not the call", () => {
+  for (const state of ["held","waiting"]) {
+    const f = fixture();
+    f.active();
+    f.state.audioBridge = {};
+    const calls = [{id:1, direction:"outgoing", state:state === "held" ? "held" : "active"}];
+    if (state === "waiting") calls.push({id:2, direction:"incoming", state});
+    f.render({ok:true,activity:4,voiceCalls:calls});
+    assert.equal(f.events.stops, 1);
+    assert.equal(f.events.ended, 0);
+    assert.equal(f.element("#startAudioBridgeBtn").disabled, true);
   }
 });
 

@@ -20,10 +20,11 @@ const paths = { health: "/api/health", ports: "/api/ports", "device-check": "/ap
   const cardScoped = !["health", "ports", "device-check", "windows-network", "network-traffic", "stock-module-probe"].includes(action);
   const stale = () => cardScoped && (epoch !== state.cardEpoch || (action !== "find-at" && portName !== portInput.value.trim()) || (action.startsWith("lpac-") && (selectedAid !== state.activeAid || selectedEid !== state.activeEid)));
   let data;
+  const networkEpoch = state.networkEpoch;
   const query = action === "module-status" && startup ? "&startup=1" : action === "network-traffic" && refreshDetails ? "?details=1" : action === "euicc-inventory" && refreshDetails ? "&refresh=1" : "";
   try { data = await fetchJson(paths[action] + query, action === "euicc-inventory" ? 600000 : 90000); }
-  catch (error) { if (stale()) error.code = "STALE_RESPONSE"; throw error; }
-  if (stale()) {
+  catch (error) { if (stale() || (action === "network-traffic" && networkEpoch !== state.networkEpoch)) error.code = "STALE_RESPONSE"; throw error; }
+  if (stale() || (action === "network-traffic" && networkEpoch !== state.networkEpoch)) {
     throw Object.assign(new Error("Discarded a response for a previous card or EID."), {code: "STALE_RESPONSE"});
   }
   if (action === "find-at" && Object.hasOwn(data, "port")) {

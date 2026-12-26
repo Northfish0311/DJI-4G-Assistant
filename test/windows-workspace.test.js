@@ -33,6 +33,42 @@ function trafficHarness() {
 
 const sample = overrides => JSON.stringify({name: "USB LTE", description: "Quectel ECM Adapter", status: "Up", receivedBytes: 1000, sentBytes: 500, sampledAt: 10000, ...overrides});
 
+test("a delayed traffic sample from before sleep cannot populate the new network session", async () => {
+  const ui = trafficHarness();
+  ui.state.started = true;
+  let finish;
+  ui.context.requestAction=()=>new Promise(resolve=>{finish=resolve;});
+  const pending = ui.refreshTrafficQuietly();
+  ui.state.networkEpoch=1;
+  finish({data:{ok:true,stdout:sample()}});
+  await pending;
+  assert.equal(ui.state.trafficLastRead,0);
+  assert.equal(ui.state.trafficRefreshInFlight,false);
+});
+
+test("old IPv4 and IPv6 responses are discarded after resume; concurrent refreshes coalesce", async () => {
+  const state = {networkEpoch:0};
+  const reads = [];
+  const context = vm.createContext({
+    state, window:{}, document:{querySelector:()=>({classList:{contains:()=>true}})},
+    fetchJson:()=>new Promise(resolve=>{reads.push(resolve);}), queueMicrotask,
+    renderDefaultRoute(){},
+  });
+  vm.runInContext(source.slice(source.indexOf("async function refreshDefaultRoute()"),source.indexOf("function renderDongleLockState()")),context);
+  const old = context.refreshDefaultRoute();
+  state.networkEpoch++;
+  await context.refreshDefaultRoute();
+  await context.refreshDefaultRoute();
+  reads[0]({ok:true,names:["USB"],ipv6:{names:["USB"]}});
+  await old;
+  assert.equal(state.routeNames,undefined);
+  assert.equal(reads.length,2);
+  reads[1]({ok:true,names:["WLAN"],ipv6:{names:[]}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(state.routeNames[0],"WLAN");
+  assert.equal(state.routeDetails.ipv6.names.length,0);
+});
+
 test("malformed traffic does not clear the last valid adapter or counters", () => {
   const ui = trafficHarness();
   ui.renderTraffic(sample());

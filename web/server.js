@@ -37,24 +37,35 @@ function classifyEgress(route) {
   if (/Quectel|Mobile Broadband|WWAN|Cellular|ECM|Baiwang|QDC507/i.test(text)) return "module";
   if (route.hardware === false) return "vpn";
   if (/Wi-?Fi|WLAN|802\.11|Wireless/i.test(text)) return "wifi";
+  if (route.hardware == null) return "unknown";
   return "ethernet";
 }
-async function defaultIpv4Route() {
+function summarizeRoutes(rows) {
+  if (!Array.isArray(rows) || rows.some(r => !r || !Number.isFinite(r.cost) || r.cost < 0 || typeof r.name !== "string" || !r.name.trim())) {
+    return {names:null, kind:"unknown", detail:""};
+  }
+  const cost = Math.min(...rows.map(r => r.cost));
+  const best = rows.filter(r => r.cost === cost);
+  const names = [...new Set(best.map(r => r.name))];
+  const only = names.length === 1 ? best[0] : null;
+  return {names, kind:classifyEgress(only), detail:String(only?.description || "")};
+}
+
+async function defaultRoutes() {
   if (defaultRouteCache && Date.now() - defaultRouteCache.at < 12000) return defaultRouteCache.value;
   if (!defaultRoutePending) defaultRoutePending = (async () => {
     const result = await runPowerShell(["-File", script("default-route.ps1")], 15000);
     let value = {ok:false, names:[], kind:"unknown"};
     if (result.ok) {
       const routes = JSON.parse(result.stdout);
-      const cost = Math.min(...routes.map(r => r.cost));
-      const best = routes.filter(r => r.cost === cost);
-      // The page used to show only a name, so "Meta" or "WLAN" said nothing about whether
-      // the module carries any traffic at all.
+      // Keep the original IPv4 fields for existing clients. Specific VPN routes
+      // may win a destination lookup even when Wi-Fi wins the default route.
       value = {
         ok: true,
-        names: [...new Set(best.map(r => r.name))],
-        kind: classifyEgress(best[0]),
-        detail: best[0] ? String(best[0].description || "") : "",
+        ...summarizeRoutes(Array.isArray(routes) ? routes : routes.ipv4),
+        ipv6: summarizeRoutes(routes.ipv6),
+        target4: summarizeRoutes([routes.target4]),
+        target6: summarizeRoutes([routes.target6]),
       };
     }
     defaultRouteCache = {at:Date.now(), value};
@@ -811,6 +822,7 @@ function smsSubmitResult(run, total) {
     && (reply.status === "submitted" ? count === total
       : ["not-submitted", "rejected", "unconfirmed"].includes(reply.status) && count < total);
   const status = valid ? reply.status : "unconfirmed";
+  const cardError = status === "not-submitted" && ["CARD_CHANGED", "CARD_UNVERIFIED"].includes(reply.code);
   const modemError = status === "rejected" && typeof reply?.modemError === "string" && /^(?:ERROR|\+CM[ES] ERROR\s*:[^\x00-\x1f\x7f]{0,108})$/i.test(reply.modemError) ? reply.modemError : null;
   const note = status === "submitted" ? "Submitted to the modem; delivery is not confirmed."
     : status === "rejected" ? `The modem rejected the SMS: ${modemError || "ERROR"}.`
@@ -818,16 +830,20 @@ function smsSubmitResult(run, total) {
     : "Submission could not be confirmed. Check before resending.";
   const detail = valid ? `${note} Confirmed segments: ${count}/${total}.` : note;
   return {ok: status === "submitted", status, totalSegments: total, submittedSegments: valid ? count : null, modemError,
+    ...(cardError ? {code: reply.code} : {}),
     ...(valid && reply.cleanupFailed ? {portCleanupFailed: true} : {}),
     ...(status === "submitted" ? {stdout: detail} : {error: detail})};
 }
 
-function sendSms(portName, number, message) {
+function sendSms(portName, number, message, expectedCard) {
+  if (typeof expectedCard !== "string" || !/^[a-f0-9]{64}$/.test(expectedCard)) {
+    return {ok:false, code:"CARD_UNVERIFIED", status:"not-submitted", submittedSegments:0};
+  }
   const pdus = buildSmsPdus(number, message);
-  const payload = Buffer.from(JSON.stringify({pdus}), "utf8").toString("base64");
+  const payload = Buffer.from(JSON.stringify({pdus, expectedCard}), "utf8").toString("base64");
   return enqueueSerial(async () => {
     // Each segment has its own prompt and network acknowledgement deadlines.
-    const run = await runPowerShell(["-File", script("send-sms.ps1"), portName, payload], 20000 + 75000 * pdus.length);
+    const run = await runPowerShell(["-File", script("send-sms.ps1"), portName, payload], 20000 + 80000 * pdus.length);
     return smsSubmitResult(run, pdus.length);
   });
 }
@@ -1216,7 +1232,17 @@ function isSafeAt(command) {
   return /^AT\+CGPADDR(?:\?|=(?:[1-9]|1[0-6]))$/.test(normalized);
 }
 
-function runAtCommands(portName, commands, timeoutMs = 60000) {
+function runAtCommands(portName, commands, timeoutMs = 60000, expectedCard) {
+  const dialing = commands.some(command => /^ATD/i.test(command));
+  if (dialing && (commands.length !== 1 || typeof expectedCard !== "string" || !/^[0-9a-f]{64}$/.test(expectedCard))) {
+    return Promise.resolve({ok:false, stdout:"CARD_UNVERIFIED"});
+  }
+  const cardCheck = dialing ? `
+  $ErrorActionPreference='Stop'
+  . '${script("sending-card.ps1").replace(/'/g, "''")}'
+  $cardError=Get-SendingCardError $sp '${expectedCard}'
+  if($cardError){ return $cardError }
+` : "";
   const commandArray = `@(${commands.map((command) => `'${command.replace(/'/g, "''")}'`).join(",")})`;
   const ps = `
 $portName='${portName.replace(/'/g, "''")}'
@@ -1227,6 +1253,7 @@ $sp.WriteTimeout=1800
 $sp.NewLine="\`r"
 try {
   $sp.Open()
+  ${cardCheck}
   foreach($cmd in $commands){
     $sp.DiscardInBuffer()
     $sp.WriteLine($cmd)
@@ -1498,6 +1525,7 @@ async function apiRouteFindAt(req, res, url) {
   const snapshot = [...String(result.stdout || "").matchAll(/^PORT_SNAPSHOT=((?:COM\d+(?:,COM\d+)*)?)\r?$/gim)].pop();
   detectedAtPort = found ? found[1].toUpperCase() : "";
   invalidateEuiccInventory();
+  void invalidateDefaultRoute();
   sendJson(res, 200, { ...result, port: detectedAtPort || null,
     ports: snapshot ? snapshot[1].split(",").filter(Boolean) : undefined,
     usbDetected: /^MODEM_USB_PRESENT=1\s*$/m.test(result.stdout || "") });
@@ -1858,9 +1886,8 @@ async function apiRouteVoiceRouteStart(req, res, url) {
     sendJson(res, 502, { ok: false, code: baseline.code, error: "Call status could not be verified. The voice route was not changed." });
     return;
   }
-  const active = baseline.voiceCalls.some((call) => ["active", "held"].includes(call.state));
-  if (!active) {
-    sendJson(res, 409, { ok: false, error: "Connect or answer a voice call before starting audio." });
+  if (!matchesVoiceSession(baseline, body)) {
+    sendJson(res, 409, { ok: false, code: "VOICE_CALL_CHANGED", error: "The active voice call could not be confirmed." });
     return;
   }
   const firmware = extractAtResponse(baseline, "AT+GMR");
@@ -1869,19 +1896,31 @@ async function apiRouteVoiceRouteStart(req, res, url) {
     return;
   }
   // ADB and audio capture verify the real interfaces without a slow full Windows inventory.
-  const result = await enqueueVoice(() => voiceRuntime.startRoute());
-  sendJson(res, 200, result);
+  const result = await enqueueVoice(async () => {
+    const route = await voiceRuntime.startRoute();
+    // Enabling the USB audio interface can re-enumerate the entire modem.
+    // Never release a newly opened route to the UI on stale CLCC evidence.
+    const verified = await verifyVoiceSession({port:portName, callId:body.callId, direction:body.direction}).catch(() => false);
+    if (verified) return route;
+    if (!route.reused) await voiceRuntime.stopRoute();
+    return {ok:false, code:"VOICE_CALL_CHANGED", error:"Cannot confirm the same active call after USB audio startup."};
+  });
+  sendJson(res, result.ok ? 200 : 409, result);
   return;
 }
 
-// Electron IPC only. Recheck the actual call after USB re-enumeration,
-// before authorizing the local Windows microphone.
+function matchesVoiceSession(snapshot, {callId, direction}) {
+  const live = snapshot.voiceCalls.filter(call => call.state !== "disconnected");
+  return snapshot.ok && live.length === 1 && live[0].state === "active" &&
+    live[0].id === callId && live[0].direction === direction;
+}
+
+// Used after USB re-enumeration and before Electron authorizes microphone access.
 async function verifyVoiceSession({port, callId, direction}) {
   if (!voiceRuntime.routeActive || process.env.ALLOW_VOICE_RUNTIME !== "1" || !/^COM\d+$/i.test(port) ||
       !Number.isSafeInteger(callId) || !["incoming","outgoing"].includes(direction)) return false;
   const result = parseCallStatusResult(await enqueueAt(port, ["AT+CLCC", "AT+CPAS"], 6000));
-  return result.ok && voiceRuntime.routeActive && result.voiceCalls.some(call =>
-    call.id === callId && call.direction === direction && call.state === "active");
+  return voiceRuntime.routeActive && matchesVoiceSession(result, {callId, direction});
 }
 
 async function apiRouteVoiceRouteStop(req, res, url) {
@@ -1896,20 +1935,25 @@ async function apiRouteVoiceRouteStop(req, res, url) {
 
 async function apiRouteCallAction(req, res, url) {
   if (featureLocked(res, "ALLOW_CALL_ACTIONS", "Call controls are disabled on this local server.")) return;
-  const callAction = buildCallAction(await readJsonBody(req));
+  const body = await readJsonBody(req);
+  const callAction = buildCallAction(body);
   if (!callAction) {
     sendJson(res, 400, { ok: false, error: "Invalid call action, number, DTMF digits, or confirmation." });
     return;
   }
+  const portName = portArg(url);
   const outcome = await enqueueSerial(async () => {
     if (callAction.action === "dial") {
-      const busy = await checkCallIdle(portArg(url));
+      const busy = await checkCallIdle(portName);
       if (busy) return { busy };
     }
-    const result = await runAtCommands(portArg(url), callAction.commands, 30000);
+    const result = await runAtCommands(portName, callAction.commands, 30000, body.expectedCard);
+    if (callAction.action === "dial" && /^CARD_(?:CHANGED|UNVERIFIED)$/.test(result.stdout?.trim())) {
+      return {busy:{ok:false, code:result.stdout.trim(), error:"The sending SIM could not be matched. No call was placed."}};
+    }
     const accepted = atAccepted(result);
     if (accepted || callAction.action !== "dial") return { result, accepted };
-    const diagnostic = await runAtCommands(portArg(url), ["AT+CEER", 'AT+QCFG="ims"', "AT+CEREG?", "AT+CREG?", "AT+CGDCONT?", "AT+CGACT?"], 30000);
+    const diagnostic = await runAtCommands(portName, ["AT+CEER", 'AT+QCFG="ims"', "AT+CEREG?", "AT+CREG?", "AT+CGDCONT?", "AT+CGACT?"], 30000);
     return { result, accepted, voiceNetwork: parseVoiceNetwork(diagnostic.stdout) };
   }, {priority: 10, waitMs: 30000});
   if (outcome.busy) {
@@ -1925,7 +1969,7 @@ async function apiRouteCallAction(req, res, url) {
 }
 
 async function apiRouteDefaultRoute(req, res, url) {
-  const value = await defaultIpv4Route();
+  const value = await defaultRoutes();
   sendJson(res, value.ok ? 200 : 503, value);
   return;
 }
@@ -2027,8 +2071,8 @@ async function apiRouteSmsSend(req, res, url) {
     sendJson(res, 400, { ok: false, error: "Use an international number such as +447700900123, enter a message, and confirm SEND." });
     return;
   }
-  const result = await sendSms(portArg(url), number, message);
-  sendJson(res, result.ok ? 200 : 502, result);
+  const result = await sendSms(portArg(url), number, message, body.expectedCard);
+  sendJson(res, result.ok ? 200 : result.code ? 409 : 502, result);
   return;
 }
 
@@ -2654,3 +2698,4 @@ module.exports = { checkMaintenanceIdle, callIdleFailure, reconfigureServer, inv
 module.exports.checkMaintenanceIdle = checkMaintenanceIdle;
 module.exports.verifyVoiceSession = verifyVoiceSession;
 module.exports.callIdleFailure = callIdleFailure;
+module.exports.summarizeRoutes = summarizeRoutes;

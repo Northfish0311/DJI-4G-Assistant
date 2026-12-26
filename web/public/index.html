@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="icon" href="data:,">
-    <title>DJI 4G Assistant</title>
+    <title>DJI 4G Assistant for Windows</title>
     <link rel="stylesheet" href="/styles.css">
     <link rel="stylesheet" href="/desktop-ui.css">
     <link rel="stylesheet" href="/desktop-refresh.css">
@@ -14,8 +14,8 @@
     <header class="topbar">
       <div class="desktop-brand"><span class="brand-mark" aria-hidden="true"><i data-lucide="radio-tower"></i></span><div>
         <p class="eyebrow">DJI 4G</p>
-        <h1 data-i18n="title">DJI 4G Assistant</h1>
-        <p id="hostLine" data-i18n="hostLocal">Local control page for the module connected to this computer.</p>
+        <h1 data-i18n="title">DJI 4G Assistant for Windows</h1>
+        <p id="hostLine" data-i18n="hostLocal">Manage the module connected to this Windows PC.</p>
       </div>
       </div><div class="top-actions">
         <div class="status-pill" id="statusPill" data-i18n="idle">Idle</div>
@@ -118,7 +118,11 @@
             <div id="nativeNetworkAdapter" class="native-network-adapter" hidden></div>
             <div class="network-metric-grid">
               <article class="network-metric"><span data-i18n="measuredAdapter">Measured adapter</span><strong id="trafficAdapter">--</strong></article>
-              <article class="network-metric"><span data-i18n="defaultIpv4">Windows default IPv4 route</span><strong id="defaultRouteName">--</strong></article>
+              <article class="network-metric">
+                <span data-i18n="routeWindows">Windows default routes</span>
+                <strong>IPv4 · <b id="defaultRouteName">--</b></strong>
+                <strong>IPv6 · <b id="defaultRouteName6">--</b></strong>
+              </article>
               <article class="network-metric"><span data-i18n="downloadSpeed">Download</span><strong id="trafficRxRate">--</strong></article>
               <article class="network-metric"><span data-i18n="uploadSpeed">Upload</span><strong id="trafficTxRate">--</strong></article>
               <article class="network-metric"><span data-i18n="sessionDownload">Session download</span><strong id="trafficRxSession">--</strong></article>
@@ -129,6 +133,12 @@
               <article class="network-metric"><span>DHCP</span><strong id="trafficDhcp">--</strong></article>
             </div>
             <p id="trafficStatus" class="hint" role="status"></p>
+            <details class="route-destinations">
+              <summary data-i18n="routeDestinations">Routes to sample destinations</summary>
+              <div><code>1.1.1.1</code><strong id="routeTarget4">--</strong></div>
+              <div><code>2606:4700:4700::1111</code><strong id="routeTarget6">--</strong></div>
+              <p class="hint" data-i18n="routeScope">Local routing table only. Apps using a proxy can take another path.</p>
+            </details>
             <p class="hint" data-i18n="trafficScope">USB adapter traffic only, including local traffic. Not your plan balance.</p>
             <div id="routePreferenceActions" hidden>
               <p id="dongleDataLockState" class="hint" role="status" data-i18n="lockStatusChecking">正在读取大疆网卡状态…</p>
@@ -536,6 +546,7 @@
 
           <div class="panel">
             <div class="panel-head"><h2 data-i18n="connection">Connection</h2></div>
+            <p class="hint" data-i18n="privacyModeHint">Masks numbers, message text, caller ID and card numbers on this page. Read-only module access is unaffected.</p>
             <div class="field-row" id="tokenRow"><label for="tokenInput" data-i18n="consoleToken">Console Token</label><input id="tokenInput" type="password" autocomplete="current-password"></div>
             <div class="field-row"><label for="portInput" data-i18n="atPort">AT Port</label><input id="portInput" autocomplete="off" data-i18n-placeholder="automatic" placeholder="Auto"></div>
             <div class="action-grid">
@@ -543,6 +554,7 @@
               <button data-action="device-check" data-i18n="device">Device</button>
               <button data-action="find-at" data-i18n="findAt">Find AT</button>
               <button data-action="module-status" data-i18n="module">Module</button>
+              <label class="privacy-toggle"><input id="privacyModeInput" type="checkbox"><span data-i18n="privacyMode">Privacy demo mode</span></label>
             </div>
           </div>
           </div>

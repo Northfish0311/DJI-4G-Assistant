@@ -1,6 +1,22 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {classifyEgress} = require("../web/server");
+const {classifyEgress, summarizeRoutes} = require("../web/server");
+
+test("route replay: Wi-Fi, an equal-cost dongle, a VPN override and a disconnected family", () => {
+  const wlan = {name:"WLAN",cost:10,hardware:true};
+  const ecm = {name:"USB",description:"Quectel ECM Adapter",cost:10,hardware:true};
+  const tunnel = {name:"Tunnel",hardware:false,cost:1};
+  assert.equal(summarizeRoutes([wlan]).kind,"wifi");
+  const tie = summarizeRoutes([wlan,ecm]);
+  assert.deepEqual(tie.names,["WLAN","USB"]);
+  assert.equal(tie.kind,"unknown");
+  assert.equal(summarizeRoutes([ecm,wlan]).kind,"unknown");
+  assert.equal(summarizeRoutes([ecm,{...wlan,cost:15}]).kind,"module");
+  assert.equal(summarizeRoutes([tunnel]).kind,"vpn");
+  assert.deepEqual(summarizeRoutes([]).names,[]);
+  for (const rows of [null,[null],[{...ecm,cost:null}],[{...ecm,cost:-1}]]) assert.equal(summarizeRoutes(rows).names,null);
+  assert.equal(summarizeRoutes([wlan]).kind,"wifi");
+});
 
 // The network page shows the default IPv4 egress. Users read that line to decide whether the
 // module carries their traffic, so an unnamed adapter ("Meta", a Clash/WireGuard TUN) must
