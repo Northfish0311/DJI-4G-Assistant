@@ -1,8 +1,26 @@
 # 大疆 4G 助手 · Windows 版 | DJI 4G Assistant for Windows
 
-**适用于 Windows 64 位（x64）电脑。** 把第一代大疆 4G 模块或兼容 USB LTE 模块插到电脑上，就能查看网络状态、收发短信和管理 eSIM。手机、平板可选作遥控端，直接在电脑上用不需要配对。
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?logo=windows&logoColor=white)](#下载文件怎么选)
+[![Latest release](https://img.shields.io/github/v/release/Northfish0311/DJI-4G-Assistant?label=release&color=2ea44f)](https://github.com/Northfish0311/DJI-4G-Assistant/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Northfish0311/DJI-4G-Assistant/total?label=downloads&color=2ea44f)](https://github.com/Northfish0311/DJI-4G-Assistant/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+**把闲置的大疆 4G 模块，变成 Windows 上能上网、收短信、管 eSIM、打电话的一条龙助手。**
+
+适用于 Windows 64 位（x64）电脑。插上第一代大疆 4G 模块或兼容 USB LTE 模块，就能查看网络与注册状态、收发短信、管理多 EID 的 eSIM 套餐、接打电话、查流量、做诊断。不用装 Node.js，也不用手动填 COM 口。
 
 **[下载 Windows 安装版（推荐）](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.1.1/DJI-4G-Assistant-Windows-Setup-2.1.1-x64.exe)** · [Windows 免安装版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.1.1/DJI-4G-Assistant-Windows-Portable-2.1.1-x64.exe) · [所有发布版本](https://github.com/Northfish0311/DJI-4G-Assistant/releases)
+
+![大疆 4G 助手 Windows 版概览：首屏显示上网出口、模块注册和当前卡](docs/images/overview.jpg)
+
+- **Windows 用户的一站式选择**：同类项目很多只做 macOS，这个提供 Windows x64 安装版和免安装版，安装包已包含运行所需组件。
+- **默认只监听本机**：手机、平板远程访问要手动开启“连接手机 / 平板”；eSIM、短信、通话都由本机直连模块。
+- **有边界地报告**：没有可靠读数时显示“未检测 / --”，写操作需要确认；通话能否使用取决于 SIM 和运营商，页面会给出当前状态。
+- **免费开源（MIT）**：代码、打包脚本和每次发布的 SHA-256 都在仓库里，可以自己审计和构建。
+
+> **English readers:** an open-source Windows x64 desktop console for the DJI Cellular Dongle (QDC507 / Quectel EG25-G) — eSIM profiles, SMS, calls, 4G networking, traffic usage and diagnostics. [Download the latest release](https://github.com/Northfish0311/DJI-4G-Assistant/releases/latest) · [English overview](#dji-4g-assistant-for-windows-x64)
+
+如果这个项目让你的模块重新派上用场，点个 **Star** ★ 就是最直接的支持——让更多在找 Windows 方案的人看到它。
 
 ## Windows 快速开始
 
