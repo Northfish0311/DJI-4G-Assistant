@@ -12,7 +12,7 @@ function summaryHarness() {
   const element = (id) => {
     if (!elements.has(id)) {
       const classes = new Set();
-      elements.set(id, { textContent: "", dataset: {}, classList: {
+      elements.set(id, { textContent: "", dataset: {}, setAttribute: () => {}, classList: {
         toggle: (name, enabled) => enabled ? classes.add(name) : classes.delete(name),
         contains: (name) => classes.has(name),
       } });
@@ -248,6 +248,24 @@ test("the first screen shows egress, registration and the current card, with 未
   ui.state.activeEid = "E1";
   ui.renderSummary();
   assert.equal(ui.text("#heroCard"), "CMLINK");
+});
+
+test("the show-card-numbers toggle re-renders the first-screen card", () => {
+  const ui = summaryHarness();
+  vm.runInContext(source.slice(source.indexOf("function setCardIdVisibility("), source.indexOf('document.querySelector("#revealCardIds").addEventListener')), ui.context);
+  const toggle = vm.runInContext("setCardIdVisibility", ui.context);
+  ui.state.iccid = "89852342022517257852";
+  ui.state.revealCardIds = false;
+  ui.renderSummary();
+  assert.equal(ui.text("#heroCard"), "•••• 257852");
+  toggle(true);
+  assert.equal(ui.text("#heroCard"), "89852342022517257852");
+  toggle(false);
+  assert.equal(ui.text("#heroCard"), "•••• 257852");
+  // Privacy mode still wins over the reveal toggle.
+  ui.state.privacyMode = true;
+  toggle(true);
+  assert.equal(ui.text("#heroCard"), "•••• 257852");
 });
 
 test("privacy mode masks identifiers in the copied diagnostic log", () => {

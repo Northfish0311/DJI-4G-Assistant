@@ -298,6 +298,8 @@ function setCardIdVisibility(visible) {
     if (state.profileText) renderProfiles(state.profileText);
   }
   if (state.notificationText) renderNotifications(state.notificationText);
+  // The overview hero also shows the ICCID tail and follows this toggle.
+  renderSummary();
 }
 document.querySelector("#revealCardIds").addEventListener("click", () => setCardIdVisibility(!state.revealCardIds));
 const privacyToggle = document.querySelector("#privacyModeInput");
