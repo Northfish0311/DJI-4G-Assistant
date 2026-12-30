@@ -236,6 +236,41 @@ test("an incoming module call invites the registered phone, ACKs its 200 OK and 
   assert.equal(gateway.phoneInvite, null);
 });
 
+test("phone CANCEL while ringing: 200 OK for CANCEL, 487 for the INVITE, and hang up the module", async (t) => {
+  let hangups = 0;
+  const gateway = new SipGatewayEndpoint({
+    users: { alice: "secret" }, host: "127.0.0.1", port: 0, advertiseHost: "192.0.2.10",
+    callHandler: { dial: async () => ({ ok: true }), hangup: async () => { hangups += 1; return { ok: true }; } },
+  });
+  await gateway.start();
+  t.after(() => gateway.stop());
+  const udp = udpClient(t, gateway);
+  await udp.ready;
+
+  udp.send(inviteRequest());
+  const challenge = await udp.next();
+  const digest = parseDigestHeader(sipHeader(challenge, "www-authenticate"));
+  const uri = "sip:10086@dji4g";
+  const response = digestResponse({ username: "alice", password: "secret", realm: "dji4g", nonce: digest.nonce, method: "INVITE", uri, nc: "00000001", cnonce: "cancel-cnonce" });
+  const authorization = `Digest username="alice", realm="dji4g", nonce="${digest.nonce}", uri="${uri}", response="${response}", algorithm=MD5, qop=auth, nc=00000001, cnonce="cancel-cnonce"`;
+  const signed = inviteRequest({ authorization, branch: "z9hG4bK-cancel-invite" });
+  udp.send(signed);
+  assert.equal((await udp.next()).statusCode, 100);
+  assert.equal((await udp.next()).statusCode, 180);
+  const invite = parseSipMessage(signed);
+
+  udp.send([
+    "CANCEL sip:10086@dji4g SIP/2.0", `Via: ${sipHeader(invite, "via")}`,
+    `From: ${sipHeader(invite, "from")}`, `To: ${sipHeader(invite, "to")}`,
+    `Call-ID: ${sipHeader(invite, "call-id")}`, "CSeq: 1 CANCEL", "Content-Length: 0", "", "",
+  ].join("\r\n"));
+  const codes = [(await udp.next()).statusCode, (await udp.next()).statusCode].sort();
+  assert.deepEqual(codes, [200, 487]);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(hangups, 1);
+  assert.equal(gateway.pendingInvite, null);
+});
+
 test("INVITE without a call handler is 503 and invalid destination numbers are 404", async (t) => {
   const gateway = new SipGatewayEndpoint({ users: { alice: "secret" }, host: "127.0.0.1", port: 0 });
   await gateway.start();

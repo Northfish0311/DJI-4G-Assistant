@@ -108,6 +108,10 @@ class SipGatewayService {
         this.ensureAudio(false);
         if (this.endpoint.endIncomingByModule()) return "bye";
       }
+      if (["calling", "ringing"].includes(incoming.state) && live.length === 0) {
+        this.ensureAudio(false);
+        if (this.endpoint.cancelPhoneInvite()) return "cancelled";
+      }
       return "incoming_wait";
     }
 

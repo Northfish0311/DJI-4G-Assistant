@@ -10,7 +10,7 @@ const crypto = require("node:crypto");
 const { parseSipMessage, sipHeader, sipHeaders, sipUriUser, buildSipResponse, buildSipRequest, SipDigestAuth } = require("./sip-message");
 const { buildAudioAnswerSdp, parseSdp } = require("./sip-media");
 
-const ALLOW = "REGISTER, INVITE, OPTIONS";
+const ALLOW = "REGISTER, INVITE, ACK, CANCEL, BYE, OPTIONS";
 const DEFAULT_EXPIRES = 3600;
 
 function parseContact(value) {
@@ -145,7 +145,11 @@ class SipGatewayEndpoint {
       },
       body,
     });
-    this.phoneInvite = { callId, localHost: host, localTag, branch, cseq: 1, number, binding: { ...binding }, localMedia: { address: host, port: mediaPort }, state: "calling", lastAck: null };
+    this.phoneInvite = {
+      callId, localHost: host, localTag, branch, cseq: 1, number, binding: { ...binding },
+      rinfo: { address: binding.remoteAddress, port: binding.remotePort },
+      localMedia: { address: host, port: mediaPort }, state: "calling", lastAck: null,
+    };
     this.send(text, { address: binding.remoteAddress, port: binding.remotePort });
     return true;
   }
@@ -205,10 +209,51 @@ class SipGatewayEndpoint {
       return;
     }
     if (code >= 300) {
+      if (transaction.state === "cancelling") {
+        transaction.state = "cancelled";
+        this.phoneInvite = null;
+        return;
+      }
       transaction.state = "rejected";
       this.phoneInvite = null;
       if (typeof this.callHandler?.hangup === "function") Promise.resolve().then(() => this.callHandler.hangup()).catch(() => {});
     }
+  }
+
+  // Module stopped ringing before the phone answered: CANCEL our outgoing
+  // INVITE with the same Via branch and CSeq, while the dialog is still early.
+  cancelPhoneInvite() {
+    const transaction = this.phoneInvite;
+    if (!transaction || !["calling", "ringing"].includes(transaction.state)) return false;
+    const host = transaction.localHost || this.advertiseHost;
+    const text = buildSipRequest({
+      method: "CANCEL", uri: transaction.binding.uri,
+      headers: {
+        Via: `SIP/2.0/UDP ${host}:${this.port};branch=${transaction.branch}`,
+        "Max-Forwards": "70", From: `<sip:gateway@${host}>;tag=${transaction.localTag}`,
+        To: `<${transaction.binding.uri}>`, "Call-ID": transaction.callId, CSeq: "1 CANCEL",
+      },
+    });
+    transaction.state = "cancelling";
+    this.send(text, transaction.rinfo);
+    return true;
+  }
+
+  // Phone cancelled its outgoing INVITE before the module call was answered.
+  handleCancel(message) {
+    const pending = this.pendingInvite;
+    const pendingNumber = pending ? sipHeader(pending.message, "cseq").trim().split(/\s+/)[0] : "";
+    if (!pending || !["trying", "ringing"].includes(pending.state) ||
+        sipHeader(message, "call-id") !== sipHeader(pending.message, "call-id") ||
+        sipHeader(message, "cseq").trim().split(/\s+/)[0] !== pendingNumber) {
+      return buildSipResponse(message, 481, { headers: { Allow: ALLOW } });
+    }
+    if (pending.branch) this.inviteTransactions.delete(pending.branch);
+    pending.state = "cancelled";
+    this.pendingInvite = null;
+    this.send(buildSipResponse(pending.message, 487, { toTag: pending.toTag, headers: { Allow: ALLOW } }), pending.rinfo);
+    this.hangupModuleFromSip();
+    return buildSipResponse(message, 200);
   }
 
   // Called by the call-status loop once the outgoing module call becomes active.
@@ -317,6 +362,7 @@ class SipGatewayEndpoint {
     }
     if (message.method === "INVITE") return this.handleInvite(message, rinfo);
     if (message.method === "ACK") return this.handleAck(message);
+    if (message.method === "CANCEL") return this.handleCancel(message);
     if (message.method === "BYE") return this.handleBye(message);
     if (message.method !== "REGISTER") {
       return buildSipResponse(message, 405, { headers: { Allow: ALLOW } });

@@ -106,6 +106,36 @@ test("service turns an incoming module call into a phone INVITE and feeds the an
   assert.equal(endpoint.phoneInvite, null);
 });
 
+test("service sends CANCEL to the phone when the module stops ringing before an answer", async (t) => {
+  const callHandler = { answer: async () => ({ ok: true }), snapshot: async () => ({ ok: false }) };
+  const endpoint = new SipGatewayEndpoint({ users: { alice: "secret" }, host: "127.0.0.1", port: 0, advertiseHost: "192.0.2.10", callHandler });
+  const rtp = new SipRtpSession({ host: "127.0.0.1" });
+  const service = new SipGatewayService({ endpoint, callHandler, rtp });
+  await endpoint.start();
+  await rtp.start();
+  t.after(() => Promise.all([rtp.stop(), endpoint.stop()]));
+  const phone = udpClient(t);
+  await phone.ready;
+  const address = phone.address();
+  endpoint.registrar.put("alice", { uri: `sip:alice@127.0.0.1:${address.port}` }, { address: "127.0.0.1", port: address.port }, 120);
+
+  const ring = { ok: true, activity: 3, voiceCalls: [{ id: 7, direction: "incoming", state: "incoming", number: "10086", isVoice: true }] };
+  assert.equal(await service.applySnapshot(ring), "invite");
+  const invite = await phone.next();
+  assert.equal(invite.method, "INVITE");
+  assert.equal(await service.applySnapshot({ ok: true, activity: 0, voiceCalls: [] }), "cancelled");
+  const cancel = await phone.next();
+  assert.equal(cancel.method, "CANCEL");
+  assert.equal(sipHeader(cancel, "call-id"), sipHeader(invite, "call-id"));
+  assert.equal(sipHeader(cancel, "via"), sipHeader(invite, "via"));
+  assert.equal(sipHeader(cancel, "cseq"), "1 CANCEL");
+  assert.equal(await service.applySnapshot({ ok: true, activity: 0, voiceCalls: [] }), "incoming_wait", "no duplicate CANCEL");
+
+  phone.send(buildSipResponse(invite, 487, { toTag: "phone-cancel-tag" }), endpoint.address().port);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(endpoint.phoneInvite, null);
+});
+
 test("service accepts a ringing phone INVITE only once the module call is active, using our RTP port in SDP", async (t) => {
   let dialed = 0;
   const callHandler = { dial: async () => { dialed += 1; return { ok: true }; }, snapshot: async () => ({ ok: false }) };
