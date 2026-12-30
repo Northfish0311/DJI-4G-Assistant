@@ -14,6 +14,7 @@ const { parseVoiceNetwork } = require("./voice-network");
 const { createSerialQueue } = require("./serial-queue");
 const { createPowerShellHost } = require("./powershell-host");
 const { createNetworkSampler } = require("./network-sampler");
+const { createAtSipCallHandler } = require("./sip-call-handler");
 // The page is served by this server, so a mismatch only happens with a stale cached
 // page or an older companion app; both are worth naming instead of debugging blind.
 const APP_VERSION = (() => {
@@ -2686,6 +2687,12 @@ async function reconfigureServer({ host: nextHost = host, token = consoleToken }
   if (activePort && server.address().port !== activePort) throw new Error("The console port changed unexpectedly.");
 }
 
+// Experimental SIP gateway seam. Nothing calls this yet; it lets a future
+// gateway attach the real AT queue without reaching into server closures.
+function sipCallHandler(portName) {
+  return createAtSipCallHandler({ portName, enqueueSerial, runAtCommands, parseCallStatusResult, callIdleFailure, atAccepted, buildCallAction });
+}
+
 if (require.main === module) {
   startServer().catch((error) => {
     console.error(error.stack || error.message);
@@ -2699,3 +2706,4 @@ module.exports.checkMaintenanceIdle = checkMaintenanceIdle;
 module.exports.verifyVoiceSession = verifyVoiceSession;
 module.exports.callIdleFailure = callIdleFailure;
 module.exports.summarizeRoutes = summarizeRoutes;
+module.exports.sipCallHandler = sipCallHandler;
