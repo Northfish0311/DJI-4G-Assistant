@@ -1,4 +1,6 @@
-# 手机出门接打电话：Windows 远程语音网关方向
+# 手机出门接打电话：Windows 远程语音网关方向（备选，已降级）
+
+> **2026-12-30 方向更正：**用户已明确不要 Windows 主机，要的是模块只靠充电宝/充电头供电、手机 App 配对。当前优先方向见 [STANDALONE-MODULE-VOICE.md](STANDALONE-MODULE-VOICE.md)；本文的 Windows SIP/RTP 网关只保留为备选方案。
 
 状态：2026-12-30 草案，尚未开始实现。目标：让手机在外网时也能用插在 Windows 电脑上的大疆 4G 模块接打电话。
 
