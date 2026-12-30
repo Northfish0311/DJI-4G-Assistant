@@ -33,3 +33,12 @@
 2. 一代：验证 DJOneRelay 的 ADB 部署、`/data` 可写、ARM32 程序、语音桥 `--pcm` 设备、VPS + Token，以及 VoLTE SIM 的双向通话。
 3. 二代：另立项研究 NL668T-GL 的 ADB/Linux 与语音桥。
 4. Windows 版后续只适合做“一次性 ADB 部署 + 云端 Token 配置”，不再作为通话时的常开主机。
+
+## 实机只读探测（2026-12-30 晚）
+
+用户重新插上了模块。Windows 枚举到 `VID_2C7C&PID_0125`（COM3 AT、COM4 DM、COM5 NMEA、ADB Interface、ECM、UAC）。系统没有 adb，但项目自带 `web/adb-usb.js` 可连：`id -u` = 0，`uname -a` = mdm9607 3.18.44 armv7l；MemTotal 43460 kB、MemAvailable 17020 kB；`/data` 剩 15.1M，rootfs 85% 已用。
+
+- 语音运行时当前未加载：`/tmp/dji4g-assistant-voice` 不存在、`lsmod` 空、`/proc/asound/cards` 为 `--- no soundcards ---`。
+- 只读 AT：`CPAS 0`；`CLCC` 仅数据呼叫（mode=1）；`CSQ 31,99`；`CEREG 0,5`；`CGATT 1`；`CGPADDR 10.121.33.173`；`QCFG="ims"` = `1,0`（VoLTE 未启用）。
+- 结论：ADB root 可用，一代模块放 ARM32 agent 的资源条件成立；但当前没有语音能力可验收（IMS 关闭、voice runtime 未加载）。本轮未写入模块。
+
