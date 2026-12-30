@@ -112,6 +112,20 @@ function buildSipResponse(request, statusCode, options = {}) {
   return lines.join("\r\n") + "\r\n\r\n" + body;
 }
 
+// Build an outgoing request (used for the gateway -> phone INVITE/ACK/BYE).
+// Header names keep the caller's spelling; Content-Length is always computed.
+function buildSipRequest({ method, uri, headers = {}, body = "" } = {}) {
+  if (typeof method !== "string" || !method || typeof uri !== "string" || !/^sips?:/i.test(uri)) throw new TypeError("a SIP request method and URI are required");
+  const lines = [`${method.toUpperCase()} ${uri} SIP/2.0`];
+  for (const [name, value] of Object.entries(headers)) {
+    if (name.toLowerCase() === "content-length") continue;
+    for (const item of Array.isArray(value) ? value : [value]) lines.push(`${name}: ${item}`);
+  }
+  const text = String(body || "");
+  lines.push("Content-Length: " + Buffer.byteLength(text, "utf8"));
+  return lines.join("\r\n") + "\r\n\r\n" + text;
+}
+
 function parseDigestHeader(value) {
   const text = String(value || "").trim().replace(/^Digest\s+/i, "");
   const fields = Object.create(null);
@@ -241,6 +255,6 @@ function sipUriUser(headerValue) {
 
 module.exports = {
   md5Hex, timingSafeTextEqual,
-  parseSipMessage, sipHeader, sipHeaders, buildSipResponse,
+  parseSipMessage, sipHeader, sipHeaders, buildSipResponse, buildSipRequest,
   parseDigestHeader, digestResponse, SipDigestAuth, sipUriUser,
 };

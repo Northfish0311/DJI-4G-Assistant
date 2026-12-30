@@ -7,8 +7,8 @@
 
 const dgram = require("node:dgram");
 const crypto = require("node:crypto");
-const { parseSipMessage, sipHeader, sipHeaders, sipUriUser, buildSipResponse, SipDigestAuth } = require("./sip-message");
-const { buildAudioAnswerSdp } = require("./sip-media");
+const { parseSipMessage, sipHeader, sipHeaders, sipUriUser, buildSipResponse, buildSipRequest, SipDigestAuth } = require("./sip-message");
+const { buildAudioAnswerSdp, parseSdp } = require("./sip-media");
 
 const ALLOW = "REGISTER, INVITE, OPTIONS";
 const DEFAULT_EXPIRES = 3600;
@@ -65,7 +65,8 @@ class SipGatewayEndpoint {
     this.realm = realm;
     this.now = now;
     this.callHandler = callHandler;
-    this.pendingInvite = null;
+    this.pendingInvite = null; // phone -> module outbound call
+    this.phoneInvite = null; // module -> phone incoming call we initiated
     this.inviteTransactions = new Map(); // Via branch -> transaction, retransmit coalescing
   }
 
@@ -91,7 +92,7 @@ class SipGatewayEndpoint {
     const number = sipUriUser(message.uri);
     if (!/^\+?[0-9*#]{3,24}$/.test(number)) return buildSipResponse(message, 404, { headers: { Allow: ALLOW } });
     if (!this.callHandler || typeof this.callHandler.dial !== "function") return buildSipResponse(message, 503, { headers: { Allow: ALLOW } });
-    if (this.pendingInvite) return buildSipResponse(message, 486, { headers: { Allow: ALLOW } });
+    if (this.pendingInvite || this.phoneInvite) return buildSipResponse(message, 486, { headers: { Allow: ALLOW } });
     const toTag = crypto.randomBytes(8).toString("hex");
     const transaction = { latest: "", message, rinfo, number, toTag, branch, state: "trying" };
     transaction.latest = buildSipResponse(message, 100);
@@ -117,6 +118,79 @@ class SipGatewayEndpoint {
       this.send(transaction.latest, rinfo);
     });
     return transaction.latest;
+  }
+
+  // Send an INVITE (with a PCMU offer) to the most recently registered phone.
+  // The call-status loop calls this when AT+CLCC reports an incoming voice call.
+  inviteRegistered({ number = "", mediaPort, mediaAddress = this.advertiseHost } = {}) {
+    if (this.pendingInvite || this.phoneInvite) return false;
+    if (!Number.isInteger(mediaPort) || mediaPort < 1 || mediaPort > 65535) return false;
+    const bindings = this.registrar.list();
+    const binding = bindings[bindings.length - 1];
+    if (!binding) return false;
+    const host = mediaAddress || this.host;
+    const callId = crypto.randomBytes(12).toString("hex") + "@" + host;
+    const localTag = crypto.randomBytes(8).toString("hex");
+    const branch = "z9hG4bK" + crypto.randomBytes(8).toString("hex");
+    const body = buildAudioAnswerSdp({ address: host, port: mediaPort, sessionId: crypto.randomBytes(4).readUInt32BE(0) });
+    const text = buildSipRequest({
+      method: "INVITE", uri: binding.uri,
+      headers: {
+        Via: `SIP/2.0/UDP ${host}:${this.port};branch=${branch}`, "Max-Forwards": "70",
+        From: `<sip:gateway@${host}>;tag=${localTag}`, To: `<${binding.uri}>`, "Call-ID": callId,
+        CSeq: "1 INVITE", Contact: `<sip:gateway@${host}:${this.port}>`, Allow: ALLOW,
+        "Content-Type": "application/sdp",
+      },
+      body,
+    });
+    this.phoneInvite = { callId, localTag, branch, cseq: 1, number, binding: { ...binding }, localMedia: { address: host, port: mediaPort }, state: "calling", lastAck: null };
+    this.send(text, { address: binding.remoteAddress, port: binding.remotePort });
+    return true;
+  }
+
+  // Handle the phone's response to our INVITE. A 200 OK carries the phone's
+  // SDP; we ACK it and ask the AT adapter to answer the module call. The media
+  // addresses are kept on phoneInvite.remoteMedia for the RTP session.
+  handleResponse(message, rinfo) {
+    const transaction = this.phoneInvite;
+    if (!transaction || sipHeader(message, "call-id") !== transaction.callId) return;
+    if (!/^1\s+INVITE$/i.test(sipHeader(message, "cseq").trim())) return;
+    const code = message.statusCode;
+    if (code >= 100 && code < 200) { if (code !== 100) transaction.state = "ringing"; return; }
+    if (code >= 200 && code < 300) {
+      if (transaction.state === "active" && transaction.lastAck) { this.send(transaction.lastAck, rinfo); return; }
+      const sdp = parseSdp(message.body);
+      if (!sdp || !sdp.pcmu) {
+        this.logger?.error?.("SIP incoming answer had no PCMU/8000 SDP.");
+        transaction.state = "failed";
+        this.phoneInvite = null;
+        return;
+      }
+      transaction.remoteMedia = { address: sdp.address, port: sdp.port };
+      const to = sipHeader(message, "to");
+      transaction.toTag = (/\btag=([^;]+)/i.exec(to) || [])[1] || "";
+      transaction.lastAck = buildSipRequest({
+        method: "ACK", uri: transaction.binding.uri,
+        headers: {
+          Via: `SIP/2.0/UDP ${this.advertiseHost}:${this.port};branch=z9hG4bK${crypto.randomBytes(8).toString("hex")}`,
+          "Max-Forwards": "70", From: `<sip:gateway@${this.advertiseHost}>;tag=${transaction.localTag}`,
+          To: to, "Call-ID": transaction.callId, CSeq: "1 ACK",
+        },
+      });
+      transaction.state = "active";
+      this.send(transaction.lastAck, rinfo);
+      if (typeof this.callHandler?.answer === "function") {
+        Promise.resolve().then(() => this.callHandler.answer()).then((result) => {
+          if (result?.ok === false) this.logger?.error?.("SIP incoming answer failed: " + (result.error || result.code || "unknown"));
+        }).catch((error) => this.logger?.error?.("SIP incoming answer failed: " + error.message));
+      }
+      return;
+    }
+    if (code >= 300) {
+      transaction.state = "rejected";
+      this.phoneInvite = null;
+      if (typeof this.callHandler?.hangup === "function") Promise.resolve().then(() => this.callHandler.hangup()).catch(() => {});
+    }
   }
 
   // Called by the call-status loop once the outgoing module call becomes active.
@@ -163,7 +237,8 @@ class SipGatewayEndpoint {
   // Returns the response text, or null when the datagram must be ignored.
   handle(input, rinfo = { address: "127.0.0.1", port: 0 }) {
     const message = parseSipMessage(input);
-    if (!message || message.type !== "request") return null;
+    if (!message) return null;
+    if (message.type === "response") { this.handleResponse(message, rinfo); return null; }
     if (message.method === "OPTIONS") {
       return buildSipResponse(message, 200, { headers: { Allow: ALLOW, Accept: "application/sdp" } });
     }

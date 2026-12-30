@@ -8,7 +8,7 @@ const {
   parseDigestHeader, digestResponse, SipDigestAuth, sipUriUser,
 } = require("../web/sip-message");
 const { SipGatewayEndpoint } = require("../web/sip-gateway");
-const { parseSdp } = require("../web/sip-media");
+const { parseSdp, buildAudioAnswerSdp } = require("../web/sip-media");
 
 function registerRequest({ user = "alice", contact = "<sip:alice@127.0.0.1:60000>", expires = 120, authorization = "" } = {}) {
   const lines = [
@@ -62,6 +62,7 @@ function udpClient(t, gateway) {
   const ready = new Promise((resolve) => client.bind(0, "127.0.0.1", resolve));
   return {
     ready,
+    address: () => client.address(),
     send: (text) => client.send(text, gateway.address().port, "127.0.0.1"),
     next: (timeoutMs = 1500) => new Promise((resolve, reject) => {
       if (queue.length) return resolve(queue.shift());
@@ -181,6 +182,44 @@ test("after ringing, a 200 OK carries the PCMU answer, ACK activates the dialog 
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(hangupCount, 1);
   assert.equal(gateway.pendingInvite, null);
+});
+
+test("an incoming module call invites the registered phone, ACKs its 200 OK and calls AT answer", async (t) => {
+  let answers = 0;
+  const gateway = new SipGatewayEndpoint({
+    users: { alice: "secret" }, host: "127.0.0.1", port: 0, advertiseHost: "192.0.2.10",
+    callHandler: { answer: async () => { answers += 1; return { ok: true }; } },
+  });
+  await gateway.start();
+  t.after(() => gateway.stop());
+  const udp = udpClient(t, gateway);
+  await udp.ready;
+  const phone = udp.address();
+  gateway.registrar.put("alice", { uri: `sip:alice@127.0.0.1:${phone.port}` }, { address: "127.0.0.1", port: phone.port }, 120);
+
+  assert.equal(gateway.inviteRegistered({ number: "10086", mediaPort: 41000 }), true);
+  const invite = await udp.next();
+  assert.equal(invite.type, "request");
+  assert.equal(invite.method, "INVITE");
+  assert.equal(sipUriUser(sipHeader(invite, "to")), "alice");
+  assert.match(sipHeader(invite, "from"), /;tag=/);
+  const offer = parseSdp(invite.body);
+  assert.deepEqual([offer.address, offer.port, offer.pcmu], ["192.0.2.10", 41000, true]);
+  assert.equal(gateway.phoneInvite.state, "calling");
+
+  udp.send(buildSipResponse(invite, 200, {
+    toTag: "phone-tag", headers: { "Content-Type": "application/sdp", Contact: `<sip:alice@127.0.0.1:${phone.port}>` },
+    body: buildAudioAnswerSdp({ address: "127.0.0.1", port: 42000 }),
+  }));
+  const ack = await udp.next();
+  assert.equal(ack.type, "request");
+  assert.equal(ack.method, "ACK");
+  assert.match(sipHeader(ack, "to"), /phone-tag/);
+  assert.equal(sipHeader(ack, "cseq"), "1 ACK");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(answers, 1);
+  assert.equal(gateway.phoneInvite.state, "active");
+  assert.deepEqual(gateway.phoneInvite.remoteMedia, { address: "127.0.0.1", port: 42000 });
 });
 
 test("INVITE without a call handler is 503 and invalid destination numbers are 404", async (t) => {
