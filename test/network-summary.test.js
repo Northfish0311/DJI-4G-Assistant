@@ -154,8 +154,12 @@ test("losing service clears the old IP and operator", () => {
   const ui = summaryHarness();
   ui.updateSummary('+CEREG: 0,5\n+COPS: 0,0,"Example"\n+CGPADDR: 1,"10.20.30.40"');
   assert.equal(ui.text("#carrierValue"), "Example");
+  assert.equal(ui.text("#heroRegistration"), "漫游注册");
+  assert.equal(ui.text("#netState"), "模块 IP 10.20.30.40");
+  assert.equal(ui.text("#connectionBadge"), "蜂窝数据已连接");
   assert.equal(ui.element("#connectionBadge").classList.contains("online"), true);
   ui.updateSummary("+CEREG: 0,2\n+COPS: 0\n+QNWINFO: No Service");
+  assert.equal(ui.text("#netState"), "无服务");
   assert.equal(ui.state.moduleIp, "");
   assert.equal(ui.text("#carrierValue"), "未知");
   assert.equal(ui.element("#connectionBadge").classList.contains("online"), false);

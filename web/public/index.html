@@ -616,7 +616,6 @@
 
           <div class="panel">
             <div class="panel-head"><h2 data-i18n="connection">Connection</h2></div>
-            <p class="hint" data-i18n="privacyModeHint">Masks numbers, message text, caller ID and card numbers on this page. Read-only module access is unaffected.</p>
             <div class="field-row" id="tokenRow"><label for="tokenInput" data-i18n="consoleToken">Console Token</label><input id="tokenInput" type="password" autocomplete="current-password"></div>
             <div class="field-row"><label for="portInput" data-i18n="atPort">AT Port</label><input id="portInput" autocomplete="off" data-i18n-placeholder="automatic" placeholder="Auto"></div>
             <div class="action-grid">
@@ -624,8 +623,12 @@
               <button data-action="device-check" data-i18n="device">Device</button>
               <button data-action="find-at" data-i18n="findAt">Find AT</button>
               <button data-action="module-status" data-i18n="module">Module</button>
-              <label class="privacy-toggle"><input id="privacyModeInput" type="checkbox"><span data-i18n="privacyMode">Privacy demo mode</span></label>
             </div>
+            <label class="privacy-toggle">
+              <input id="privacyModeInput" type="checkbox" aria-describedby="privacyModeHint">
+              <span data-i18n="privacyMode">Privacy demo mode</span>
+            </label>
+            <p class="hint" id="privacyModeHint" data-i18n="privacyModeHint">Masks numbers, message text, caller ID and card numbers on this page. Read-only module access is unaffected.</p>
           </div>
           </div>
         </section>

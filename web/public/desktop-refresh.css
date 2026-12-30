@@ -318,6 +318,28 @@ html:not(.native-companion) {
   border-radius: 8px;
 }
 .desktop-icon-button svg { width: 18px; height: 18px; }
+html:not(.native-companion) .top-actions .lan-badge { background: #fff4d7; color: #704700; }
+.system-grid .privacy-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 16px;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--ink);
+}
+.system-grid #privacyModeInput {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.system-grid #privacyModeHint { margin: 6px 0 0; padding: 0 0 0 28px; }
 html:not(.native-companion) .panel-head + .action-grid { padding-top: 16px; }
 html:not(.native-companion) .sms-search { padding-top: 12px; }
 html:not(.native-companion) .dialer-panel > .panel-head + .dial-number-row { padding-top: 12px; }
@@ -352,46 +374,112 @@ html:not(.native-companion) #atlab > .panel > .hint { padding: 0 22px 22px; }
 #trafficSyncState { font-size: 11px; font-variant-numeric: tabular-nums; }
 #trafficSyncState[data-tone="error"] { color: #ae4939; }
 @media (min-width: 880px) {
-  html:not(.native-companion) body { background: var(--bg); }
+  html:not(.native-companion) body {
+    --bg: #f4f7f8;
+    --ink: #192c36;
+    --muted: #576c78;
+    --line: #dfe7ea;
+    background: var(--bg);
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  }
   html:not(.native-companion) * { letter-spacing: 0; }
   html:not(.native-companion) .topbar { min-height: 76px; padding: 14px 24px; background: #fff; }
   html:not(.native-companion) .topbar h1 { font-size: 17px; font-weight: 650; }
-  html:not(.native-companion) #hostLine { color: var(--muted); }
+  html:not(.native-companion) #hostLine { color: var(--muted); font-size: 12px; }
+  html:not(.native-companion) .top-actions button { font-size: 13px; border-radius: 7px; }
+  html:not(.native-companion) #statusPill:not(.incoming):not(.busy) { background: transparent; color: var(--muted); font-size: 13px; }
   html:not(.native-companion) .brand-mark { border-radius: 8px; }
   html:not(.native-companion) .shell { width: min(1600px, 100%); grid-template-columns: 186px minmax(0, 1fr); gap: 28px; padding: 24px; }
-  html:not(.native-companion) .rail { top: 100px; gap: 4px; padding: 0; }
-  html:not(.native-companion) .rail .nav-btn { min-height: 54px; border-radius: 8px; padding: 10px 14px; color: #616978; }
-  html:not(.native-companion) .rail .nav-btn.active { background: #e8eef9; color: #295590; box-shadow: none; }
-  html:not(.native-companion) .rail .nav-btn.active .nav-subtitle { color: #61789d; }
-  html:not(.native-companion) .rail .nav-btn:not(.active):hover { background: #eceff3; color: #303c4d; }
+  html:not(.native-companion) .rail { top: 100px; gap: 5px; padding: 0; }
+  html:not(.native-companion) .rail .nav-btn { min-height: 58px; border-radius: 8px; padding: 9px 14px; color: #384e5c; }
+  html:not(.native-companion) .rail .nav-subtitle { font-size: 12px; opacity: 1; color: var(--muted); }
+  html:not(.native-companion) .rail .nav-btn.active { background: #116d60; color: #fff; box-shadow: none; }
+  html:not(.native-companion) .rail .nav-btn.active .nav-subtitle { color: #d9f5ee; }
+  html:not(.native-companion) .rail .nav-btn:not(.active):hover { background: #e2efec; color: #125b50; }
   html:not(.native-companion) .rail .nav-btn[data-target="atlab"] { margin-top: 24px; }
   html:not(.native-companion) .rail .nav-btn[data-target="atlab"]::before { top: -12px; background: var(--line); }
-  html:not(.native-companion) .view { gap: 24px; }
-  html:not(.native-companion) .view-heading { min-height: 48px; margin: 0; }
+  html:not(.native-companion) .view { gap: 20px; }
+  html:not(.native-companion) .view-heading { min-height: 40px; margin: 0; }
+  html:not(.native-companion) .view-heading .panel-subtitle { font-size: 13px; margin-top: 2px; }
   html:not(.native-companion) .view-heading h2 { font-size: 24px; font-weight: 650; }
   html:not(.native-companion) .view-heading .eyebrow { display: none; }
   html:not(.native-companion) .view > .panel,
   html:not(.native-companion) .overview-panel,
   html:not(.native-companion) .euicc-library-band { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-  html:not(.native-companion) .hero-panel { min-height: 100px; padding: 20px 0; border-bottom: 1px solid var(--line); background: transparent; gap: 16px; }
-  html:not(.native-companion) .hero-panel h2 { color: var(--ink); font-size: 22px; }
-  html:not(.native-companion) .hero-panel #deviceSubtitle { color: var(--muted); font-size: 12px; }
-  html:not(.native-companion) .device-glyph { width: 56px; height: 56px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
-  html:not(.native-companion) .device-glyph svg { color: #287665; width: 28px; height: 28px; }
-  html:not(.native-companion) .hero-panel .connection-badge { background: #eceff3; color: #616978; border: 0; }
+  html:not(.native-companion) .hero-panel { min-height: 88px; padding: 18px 22px; background: #e2f2ef; gap: 16px; border-bottom: 1px solid #cfe5df; }
+  html:not(.native-companion) .hero-panel h2 { color: #134a43; font-size: 21px; overflow-wrap: anywhere; }
+  html:not(.native-companion) .hero-panel #deviceSubtitle { color: #45675f; font-size: 13px; margin-top: 4px; }
+  html:not(.native-companion) .device-glyph { width: 50px; height: 50px; border-radius: 8px; border: 0; background: #fff; }
+  html:not(.native-companion) .device-glyph svg { color: var(--accent); width: 28px; height: 28px; }
+  html:not(.native-companion) .hero-panel .connection-badge { background: #fff; color: var(--muted); border: 0; font-size: 13px; margin: 0; max-width: 45%; white-space: normal; overflow-wrap: anywhere; }
   html:not(.native-companion) .hero-panel .connection-badge.online,
-  html:not(.native-companion) .hero-panel .connection-badge.registered { background: #e3f2e9; color: #267148; }
+  html:not(.native-companion) .hero-panel .connection-badge.registered { background: #fff; color: #08664e; }
+  html:not(.native-companion) .hero-status-strip,
+  html:not(.native-companion) .overview-panel .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    background: #fff;
+    margin: 0;
+    padding: 0;
+    gap: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  html:not(.native-companion) .hero-status,
+  html:not(.native-companion) .overview-panel .metric-grid .metric {
+    border: 0;
+    background: transparent;
+    border-radius: 0;
+    min-height: 0;
+    padding: 14px 22px;
+  }
+  html:not(.native-companion) .overview-panel .metric-grid .metric:nth-child(-n+3) { border-bottom: 1px solid var(--line); }
+  html:not(.native-companion) .hero-status span { font-size: 12px; }
+  html:not(.native-companion) .hero-status strong,
+  html:not(.native-companion) .overview-panel .metric strong {
+    font-size: 16px;
+    line-height: 1.4;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    margin-top: 6px;
+  }
+  html:not(.native-companion) .hero-status strong { color: #135f54; }
   html:not(.native-companion) .metric-grid { padding: 8px 0 0; background: transparent; }
   html:not(.native-companion) .metric-grid .metric { min-height: 88px; padding: 16px 12px 16px 0; background: transparent; border-color: var(--line); }
   html:not(.native-companion) .metric-grid .metric > span { color: var(--muted); font-size: 12px; }
   html:not(.native-companion) .metric-grid .metric strong { font-size: 16px; font-weight: 600; }
   html:not(.native-companion) .view > .panel > .panel-head { padding: 0 0 16px; border: 0; }
-  html:not(.native-companion) .view > .panel:has(> .action-grid) > .panel-head { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  html:not(.native-companion) .view > .panel:has(> .action-grid) > .panel-head { padding-bottom: 0; min-height: 0; }
   html:not(.native-companion) .action-grid { padding: 0; gap: 12px; }
   html:not(.native-companion) .action-grid button { min-height: 52px; padding: 12px; border-radius: 8px; background: #fff; color: #374151; border-color: var(--line); }
-  html:not(.native-companion) .action-grid button:not(:disabled):hover { background: #f0f5fc; border-color: #b6cae6; }
+  html:not(.native-companion) .action-grid button:not(:disabled):hover { background: #f5fcfa; border-color: #88bfb3; }
+  html:not(.native-companion) #overview .action-grid button {
+    display: flex;
+    justify-content: flex-start;
+    align-items: center;
+    min-width: 0;
+    font-size: 14px;
+    text-align: left;
+    gap: 12px;
+  }
+  html:not(.native-companion) #overview .view-icon {
+    box-sizing: border-box;
+    width: 36px;
+    height: 36px;
+    padding: 8px;
+    flex: none;
+    margin: 0;
+    border-radius: 8px;
+    color: #225eab;
+    background: #e9f2ff;
+  }
+  html:not(.native-companion) #overview [data-open-view="calls"] .view-icon { color: #14755f; background: #def5ec; }
+  html:not(.native-companion) #overview [data-open-view="euicc"] .view-icon { color: #915417; background: #fff1d7; }
+  html:not(.native-companion) #overview [data-open-view="network"] .view-icon { color: #6853ad; background: #efebff; }
   html:not(.native-companion) .view > .disclosure-panel { border-top: 1px solid var(--line); }
-  html:not(.native-companion) .view > .disclosure-panel > summary { padding: 18px 0; }
+  html:not(.native-companion) .view > .disclosure-panel > summary { padding: 14px 0; }
+  html:not(.native-companion) #overview .disclosure-panel + .disclosure-panel { margin-top: -20px; }
   html:not(.native-companion) .network-metric-grid { padding: 0; gap: 0; border-block: 1px solid var(--line); background: #fff; }
   html:not(.native-companion) .network-metric { background: transparent; border: 0; border-radius: 0; min-height: 88px; padding: 18px 22px; }
   html:not(.native-companion) .network-metric strong { font-variant-numeric: tabular-nums; font-size: 16px; }
@@ -410,14 +498,15 @@ html:not(.native-companion) #atlab > .panel > .hint { padding: 0 22px 22px; }
   }
   html:not(.native-companion) .sms-conversation .sms-list { background: #fafbfd; min-height: 260px; max-height: 400px; }
   html:not(.native-companion) .sms-conversation .sms-list.empty { border: 0; border-radius: 0; }
-  html:not(.native-companion) .sms-thread[aria-pressed="true"] { background: #edf2fb !important; border-color: #d9e3f3; }
+  html:not(.native-companion) .sms-thread[aria-pressed="true"] { background: #e8f5f1 !important; border-color: #c2e4dc; }
+  html:not(.native-companion) .sms-thread[aria-pressed="true"] .thread-avatar { background: #116d60; color: #fff; }
   html:not(.native-companion) .sms-thread .thread-avatar { background: #edf0f5; color: #617395; border-radius: 8px; }
   html:not(.native-companion) .sms-conversation .sms-card { border-color: #e2e6ed; border-radius: 8px; }
   html:not(.native-companion) .sms-conversation .sms-card.outgoing { background: #eaf4f0; border-color: #d4e8df; border-radius: 8px; }
   html:not(.native-companion) .euicc-library-band .section-heading-row { padding: 0 0 12px; }
   html:not(.native-companion) .euicc-slot-grid { padding: 0; }
   html:not(.native-companion) .euicc-slot-card { border-radius: 8px; background: #fff; }
-  html:not(.native-companion) .euicc-slot-card.active { border-color: #b5cae8; background: #eef3fc; box-shadow: none; }
+  html:not(.native-companion) .euicc-slot-card.active { border-color: #88bfb3; background: #edf9f5; box-shadow: none; }
   html:not(.native-companion) .euicc-library-band .viewing-hint,
   html:not(.native-companion) .euicc-library-band #euiccReadStatus { margin-left: 0; }
   html:not(.native-companion) .profile-panel .active-euicc-band { border: 0; border-radius: 0; border-block: 1px solid var(--line); background: transparent; }
@@ -427,11 +516,21 @@ html:not(.native-companion) #atlab > .panel > .hint { padding: 0 22px 22px; }
   html:not(.native-companion) .tool-stack > .panel > summary { padding: 16px 0; }
   html:not(.native-companion) .call-main > .panel,
   html:not(.native-companion) .call-side > .panel { border-radius: 8px; box-shadow: none; }
+  html:not(.native-companion) #callNumberInput::placeholder { font-size: 14px; color: var(--muted); }
+  html:not(.native-companion) .dial-pad { grid-template-columns: repeat(3, minmax(0, 1fr)); padding-inline: 22px; }
+  html:not(.native-companion) .dial-key { width: 100%; border-radius: 8px; background: #f1f5f6; }
+  html:not(.native-companion) .dial-key:not(:disabled):hover { color: #105e4e; background: #d8eee8; }
+  html:not(.native-companion) .dial-actions { padding-inline: 22px; }
   html:not(.native-companion) #atlab > .panel { border: 1px solid var(--line); border-radius: 8px; background: #fff; box-shadow: none; }
 }
 @media (min-width: 880px) and (max-width: 1180px) {
   html:not(.native-companion) .shell { grid-template-columns: 154px minmax(0, 1fr); gap: 20px; padding: 20px; }
-  html:not(.native-companion) .hero-panel .connection-badge { margin-left: 72px; }
+  html:not(.native-companion) .desktop-brand { flex: 0 0 280px; }
+  html:not(.native-companion) .topbar .top-actions { flex: 1; max-width: none; gap: 6px 10px; }
+  html:not(.native-companion) .topbar .top-actions:has(#lanBadge:not([hidden])) { max-width: 450px; }
+  html:not(.native-companion) .topbar:has(#lanBadge:not([hidden])) #statusPill { flex: 1 0 52%; text-align: right; }
+  html:not(.native-companion) .rail { top: 126px; }
+  html:not(.native-companion) #overview .action-grid button { padding: 10px; gap: 7px; font-size: 13px; }
 }
 /* Final mobile guard. Keep the four daily tools first, while advanced tools remain
    reachable in the same horizontally scrollable rail. This block intentionally
@@ -627,7 +726,7 @@ html:not(.native-companion) .system-grid .info-list strong { color: var(--ink); 
 html:not(.native-companion) .system-grid .field-row { padding: 16px 0 0; }
 html:not(.native-companion) .system-grid .action-grid { padding: 20px 0 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 html:not(.native-companion) .network-metric-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-html:not(.native-companion) .network-metric-grid > .network-metric:nth-child(-n+2) { grid-column: span 2; min-height: 68px; border-bottom: 1px solid var(--line); }
+html:not(.native-companion) .flat-section .network-metric-grid > .network-metric:nth-child(-n+2) { grid-column: span 2; min-height: 68px; border-bottom: 1px solid var(--line); }
 html:not(.native-companion) .network-metric strong { overflow-wrap: anywhere; }
 html:not(.native-companion) #trafficRxRate { color: #217a62; }
 html:not(.native-companion) #trafficTxRate { color: #356cb0; }
@@ -645,10 +744,17 @@ html:not(.native-companion) #network .driver-panel { border-top: 1px solid var(-
 }
 @media (max-width: 1180px) {
   html:not(.native-companion) .network-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  html:not(.native-companion) .network-metric-grid > .network-metric:nth-child(-n+2) { grid-column: span 1; }
+  html:not(.native-companion) .flat-section .network-metric-grid > .network-metric:nth-child(-n+2) { grid-column: span 1; }
+  html:not(.native-companion) #trafficLedgerPanel .network-metric:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
 }
 @media (max-width: 879px) {
   html:not(.native-companion) .view-heading { text-align: left; align-items: flex-start; gap: 12px; padding: 0; }
+  html:not(.native-companion) #overview .view-heading { flex-direction: row; align-items: center; justify-content: space-between; border: 0; }
+  html:not(.native-companion) #overview .view-heading .eyebrow { display: none; }
+  html:not(.native-companion) .hero-status-strip { margin: 0; gap: 0; }
+  html:not(.native-companion) .hero-status { padding: 12px 14px; border: 0; border-radius: 0; border-bottom: 1px solid var(--line); }
+  html:not(.native-companion) .hero-status strong { margin-top: 4px; overflow-wrap: anywhere; white-space: normal; }
+  html:not(.native-companion) .overview-panel .metric strong { overflow-wrap: anywhere; }
   html:not(.native-companion) .view-heading > div:first-child { align-items: flex-start; }
   html:not(.native-companion) .view-heading .view-actions { justify-content: flex-start; }
   html:not(.native-companion) .system-grid { gap: 28px; }
@@ -706,6 +812,7 @@ html:not(.native-companion) .sms-conversation .sms-card-foot time { margin: 0; f
   html:not(.native-companion) #hostLine { overflow-wrap: anywhere; margin-top: 3px; }
   html:not(.native-companion) .top-actions { display: contents; }
   html:not(.native-companion) .top-actions .status-pill { grid-area: 1 / 3 / 2 / 4; justify-self: end; min-width: 0; white-space: normal; }
+  html:not(.native-companion) #lanBadge { grid-area: 3 / 1 / 4 / -1; justify-self: stretch; text-align: center; }
   html:not(.native-companion) .top-actions button { grid-column: auto; grid-row: 2; min-width: 0; min-height: 38px; padding: 6px; white-space: normal; }
   html:not(.native-companion) #pairIosBtn { grid-column: 1; }
   html:not(.native-companion) #languageBtn { grid-column: 2; }

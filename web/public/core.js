@@ -323,8 +323,10 @@ function renderSummary() {
   document.querySelector("#deviceTitle").textContent = state.deviceModel || t("waitingScan");
   renderHeroStatus();
   document.querySelector("#deviceSubtitle").textContent = state.deviceRevision ? t("revision", { value: state.deviceRevision }) : t("insertScan");
-  document.querySelector("#netState").textContent = state.moduleReadError ? t("networkStatusUnavailable") : registration || (state.networkKind === "disconnected" ? t("adapterDisconnected") : state.networkKind === "present" ? t("adapterPresent") : t("unknown"));
-  const status = state.moduleReadError ? t("networkStatusUnavailable") : connected ? `${t("cellularConnected")} · ${state.moduleIp}` : registration ? registered ? `${t("registered")} · ${registration}` : registration : noService ? t("noService") : state.moduleIp ? `${t("addressAssigned")} · ${state.moduleIp}` : t("noNetwork");
+  const adapter = state.networkKind === "disconnected" ? t("adapterDisconnected") : state.networkKind === "present" ? t("adapterPresent") : t("unknown");
+  document.querySelector("#netState").textContent = state.moduleReadError ? t("networkStatusUnavailable")
+    : connected ? t("moduleIp", { ip: state.moduleIp }) : noService ? t("noService") : adapter;
+  const status = state.moduleReadError ? t("networkStatusUnavailable") : connected ? t("cellularConnected") : registration ? registered ? `${t("registered")} · ${registration}` : registration : noService ? t("noService") : state.moduleIp ? `${t("addressAssigned")} · ${state.moduleIp}` : t("noNetwork");
   connectionBadge.textContent = status;
   connectionBadge.classList.toggle("online", connected);
   connectionBadge.classList.toggle("registered", registered && !connected && !state.moduleReadError);
