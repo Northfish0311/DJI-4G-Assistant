@@ -145,7 +145,7 @@ class SipGatewayEndpoint {
       },
       body,
     });
-    this.phoneInvite = { callId, localTag, branch, cseq: 1, number, binding: { ...binding }, localMedia: { address: host, port: mediaPort }, state: "calling", lastAck: null };
+    this.phoneInvite = { callId, localHost: host, localTag, branch, cseq: 1, number, binding: { ...binding }, localMedia: { address: host, port: mediaPort }, state: "calling", lastAck: null };
     this.send(text, { address: binding.remoteAddress, port: binding.remotePort });
     return true;
   }
@@ -154,9 +154,23 @@ class SipGatewayEndpoint {
   // SDP; we ACK it and ask the AT adapter to answer the module call. The media
   // addresses are kept on phoneInvite.remoteMedia for the RTP session.
   handleResponse(message, rinfo) {
+    const cseq = sipHeader(message, "cseq").trim();
+    const pending = this.pendingInvite;
+    if (pending && pending.state === "ending" && sipHeader(message, "call-id") === sipHeader(pending.message, "call-id") && /\sBYE$/i.test(cseq)) {
+      if (message.statusCode >= 200) {
+        pending.state = "ended";
+        this.pendingInvite = null;
+        if (pending.branch) this.inviteTransactions.delete(pending.branch);
+      }
+      return;
+    }
     const transaction = this.phoneInvite;
     if (!transaction || sipHeader(message, "call-id") !== transaction.callId) return;
-    if (!/^1\s+INVITE$/i.test(sipHeader(message, "cseq").trim())) return;
+    if (/\sBYE$/i.test(cseq)) {
+      if (transaction.state === "ending" && message.statusCode >= 200) this.phoneInvite = null;
+      return;
+    }
+    if (!/^1\s+INVITE$/i.test(cseq)) return;
     const code = message.statusCode;
     if (code >= 100 && code < 200) { if (code !== 100) transaction.state = "ringing"; return; }
     if (code >= 200 && code < 300) {
@@ -170,12 +184,14 @@ class SipGatewayEndpoint {
       }
       transaction.remoteMedia = { address: sdp.address, port: sdp.port };
       const to = sipHeader(message, "to");
+      transaction.to = to;
+      transaction.rinfo = rinfo;
       transaction.toTag = (/\btag=([^;]+)/i.exec(to) || [])[1] || "";
       transaction.lastAck = buildSipRequest({
         method: "ACK", uri: transaction.binding.uri,
         headers: {
-          Via: `SIP/2.0/UDP ${this.advertiseHost}:${this.port};branch=z9hG4bK${crypto.randomBytes(8).toString("hex")}`,
-          "Max-Forwards": "70", From: `<sip:gateway@${this.advertiseHost}>;tag=${transaction.localTag}`,
+          Via: `SIP/2.0/UDP ${transaction.localHost || this.advertiseHost}:${this.port};branch=z9hG4bK${crypto.randomBytes(8).toString("hex")}`,
+          "Max-Forwards": "70", From: `<sip:gateway@${transaction.localHost || this.advertiseHost}>;tag=${transaction.localTag}`,
           To: to, "Call-ID": transaction.callId, CSeq: "1 ACK",
         },
       });
@@ -220,20 +236,74 @@ class SipGatewayEndpoint {
     return null;
   }
 
+  hangupModuleFromSip() {
+    if (typeof this.callHandler?.hangup !== "function") return;
+    Promise.resolve().then(() => this.callHandler.hangup()).then((result) => {
+      if (result && result.ok === false) this.logger?.error?.("SIP BYE hangup failed: " + (result.error || result.code || "unknown"));
+    }).catch((error) => this.logger?.error?.("SIP BYE hangup failed: " + error.message));
+  }
+
   handleBye(message) {
+    const callId = sipHeader(message, "call-id");
+    const pending = this.pendingInvite;
+    if (pending && callId === sipHeader(pending.message, "call-id")) {
+      if (pending.branch) this.inviteTransactions.delete(pending.branch);
+      pending.state = "ended";
+      this.pendingInvite = null;
+      this.hangupModuleFromSip();
+      return buildSipResponse(message, 200);
+    }
+    const incoming = this.phoneInvite;
+    if (incoming && callId === incoming.callId) {
+      incoming.state = "ended";
+      this.phoneInvite = null;
+      this.hangupModuleFromSip();
+      return buildSipResponse(message, 200);
+    }
+    return buildSipResponse(message, 481, { headers: { Allow: ALLOW } });
+  }
+
+  // Module side ended an answered outbound call: BYE the phone (we were UAS).
+  endOutboundByModule() {
     const transaction = this.pendingInvite;
-    if (!transaction || sipHeader(message, "call-id") !== sipHeader(transaction.message, "call-id")) {
-      return buildSipResponse(message, 481, { headers: { Allow: ALLOW } });
-    }
-    if (transaction.branch) this.inviteTransactions.delete(transaction.branch);
-    transaction.state = "ended";
-    this.pendingInvite = null;
-    if (typeof this.callHandler?.hangup === "function") {
-      Promise.resolve().then(() => this.callHandler.hangup()).then((result) => {
-        if (result && result.ok === false) this.logger?.error?.("SIP BYE hangup failed: " + (result.error || result.code || "unknown"));
-      }).catch((error) => this.logger?.error?.("SIP BYE hangup failed: " + error.message));
-    }
-    return buildSipResponse(message, 200);
+    if (!transaction || !["accepted", "active"].includes(transaction.state)) return false;
+    const request = transaction.message;
+    const phoneFrom = sipHeader(request, "from");
+    const localTo = sipHeader(request, "to");
+    const from = /;\s*tag=/i.test(localTo) ? localTo : `${localTo};tag=${transaction.toTag}`;
+    const contact = sipHeader(request, "contact");
+    const target = (/<([^>]+)>/.exec(contact) || [])[1] || `sip:${sipUriUser(phoneFrom)}@${transaction.rinfo.address}:${transaction.rinfo.port}`;
+    const cseq = Number(sipHeader(request, "cseq").trim().split(/\s+/)[0]) + 1;
+    transaction.byeCseq = cseq;
+    transaction.state = "ending";
+    const text = buildSipRequest({
+      method: "BYE", uri: target,
+      headers: {
+        Via: `SIP/2.0/UDP ${this.advertiseHost}:${this.port};branch=z9hG4bK${crypto.randomBytes(8).toString("hex")}`,
+        "Max-Forwards": "70", From: from, To: phoneFrom, "Call-ID": sipHeader(request, "call-id"), CSeq: `${cseq} BYE`,
+      },
+    });
+    this.send(text, transaction.rinfo);
+    return true;
+  }
+
+  // Module side ended an answered incoming call: BYE the phone (we were UAC).
+  endIncomingByModule() {
+    const transaction = this.phoneInvite;
+    if (!transaction || transaction.state !== "active" || !transaction.rinfo) return false;
+    const host = transaction.localHost || this.advertiseHost;
+    const to = transaction.to || `<${transaction.binding.uri}>;tag=${transaction.toTag}`;
+    transaction.state = "ending";
+    const text = buildSipRequest({
+      method: "BYE", uri: transaction.binding.uri,
+      headers: {
+        Via: `SIP/2.0/UDP ${host}:${this.port};branch=z9hG4bK${crypto.randomBytes(8).toString("hex")}`,
+        "Max-Forwards": "70", From: `<sip:gateway@${host}>;tag=${transaction.localTag}`, To: to,
+        "Call-ID": transaction.callId, CSeq: "2 BYE",
+      },
+    });
+    this.send(text, transaction.rinfo);
+    return true;
   }
 
   // A request is a Buffer/string; rinfo is the dgram remote address object.

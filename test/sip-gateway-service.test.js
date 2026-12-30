@@ -85,6 +85,16 @@ test("service turns an incoming module call into a phone INVITE and feeds the an
 
   assert.equal(await service.applySnapshot({ ...ringingSnapshot, activity: 4, voiceCalls: [{ ...ringingSnapshot.voiceCalls[0], state: "active" }] }), "incoming_wait");
   assert.deepEqual(rtp.remote, { address: "127.0.0.1", port: 42000 });
+
+  assert.equal(await service.applySnapshot({ ok: true, activity: 0, voiceCalls: [] }), "bye");
+  const bye = await phone.next();
+  assert.equal(bye.method, "BYE");
+  assert.equal(sipHeader(bye, "cseq"), "2 BYE");
+  assert.match(sipHeader(bye, "to"), /phone-service-tag/);
+  assert.equal(await service.applySnapshot({ ok: true, activity: 0, voiceCalls: [] }), "incoming_wait", "no duplicate BYE while the transaction is ending");
+  phone.send(buildSipResponse(bye, 200), endpoint.address().port);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(endpoint.phoneInvite, null);
 });
 
 test("service accepts a ringing phone INVITE only once the module call is active, using our RTP port in SDP", async (t) => {
@@ -117,6 +127,15 @@ test("service accepts a ringing phone INVITE only once the module call is active
   assert.deepEqual([answer.address, answer.port], ["192.0.2.10", rtp.address().port]);
   assert.deepEqual(rtp.remote, { address: "198.51.100.7", port: 41000 });
   assert.equal(await service.applySnapshot(active), "outbound_wait");
+
+  assert.equal(await service.applySnapshot({ ok: true, activity: 0, voiceCalls: [] }), "bye");
+  const bye = await phone.next();
+  assert.equal(bye.method, "BYE");
+  assert.equal(sipHeader(bye, "cseq"), "2 BYE");
+  assert.match(sipHeader(bye, "to"), /from-service/);
+  phone.send(buildSipResponse(bye, 200), endpoint.address().port);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(endpoint.pendingInvite, null);
 });
 
 test("service start binds both sockets and stop releases them", async () => {

@@ -78,12 +78,14 @@ class SipGatewayService {
         this.useRemote(pending.remoteMedia);
         if (this.endpoint.acceptInvite({ localPort: this.rtp.address()?.port })) return "accept";
       }
+      if (["accepted", "active"].includes(pending.state) && live.length === 0 && this.endpoint.endOutboundByModule()) return "bye";
       return "outbound_wait";
     }
 
     const incoming = this.endpoint.phoneInvite;
     if (incoming) {
       if (incoming.remoteMedia) this.useRemote(incoming.remoteMedia);
+      if (incoming.state === "active" && live.length === 0 && this.endpoint.endIncomingByModule()) return "bye";
       return "incoming_wait";
     }
 

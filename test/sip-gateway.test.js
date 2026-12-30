@@ -188,10 +188,10 @@ test("after ringing, a 200 OK carries the PCMU answer, ACK activates the dialog 
 });
 
 test("an incoming module call invites the registered phone, ACKs its 200 OK and calls AT answer", async (t) => {
-  let answers = 0;
+  let answers = 0, hangups = 0;
   const gateway = new SipGatewayEndpoint({
     users: { alice: "secret" }, host: "127.0.0.1", port: 0, advertiseHost: "192.0.2.10",
-    callHandler: { answer: async () => { answers += 1; return { ok: true }; } },
+    callHandler: { answer: async () => { answers += 1; return { ok: true }; }, hangup: async () => { hangups += 1; return { ok: true }; } },
   });
   await gateway.start();
   t.after(() => gateway.stop());
@@ -223,6 +223,17 @@ test("an incoming module call invites the registered phone, ACKs its 200 OK and 
   assert.equal(answers, 1);
   assert.equal(gateway.phoneInvite.state, "active");
   assert.deepEqual(gateway.phoneInvite.remoteMedia, { address: "127.0.0.1", port: 42000 });
+
+  // The phone ends the incoming call: 200 OK back and hang up the module call.
+  udp.send([
+    "BYE sip:dji4g SIP/2.0", "Via: SIP/2.0/UDP 127.0.0.1:60001;branch=z9hG4bK-phone-bye",
+    `From: ${sipHeader(ack, "to")}`, `To: ${sipHeader(ack, "from")}`, `Call-ID: ${sipHeader(ack, "call-id")}`,
+    "CSeq: 2 BYE", "Content-Length: 0", "", "",
+  ].join("\r\n"));
+  assert.equal((await udp.next()).statusCode, 200);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(hangups, 1);
+  assert.equal(gateway.phoneInvite, null);
 });
 
 test("INVITE without a call handler is 503 and invalid destination numbers are 404", async (t) => {
