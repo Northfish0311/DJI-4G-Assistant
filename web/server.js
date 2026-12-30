@@ -2516,6 +2516,22 @@ async function apiRouteLpacProfileDownload(req, res, url) {
   return;
 }
 
+// Read-only status for the console. Never returns SIP credentials or the
+// console token; configuration errors are safe to show (they name env vars).
+function apiRouteSipGatewayStatus(req, res, url) {
+  const details = sipGatewayStatus();
+  const settings = sipGatewaySettings();
+  const configured = !settings.error;
+  sendJson(res, 200, {
+    ok: true, enabled: process.env.ALLOW_SIP_GATEWAY === "1", configured,
+    ...(configured ? {
+      listenHost: settings.listenHost, sipPort: settings.port, advertiseHost: settings.advertiseHost,
+      rtpPort: settings.rtpPort, atPort: settings.atPort, audioEnabled: settings.audioEnabled,
+    } : { error: settings.error }),
+    ...details,
+  });
+}
+
 const API_ROUTES = new Map([
   ["/api/pairing", { ANY: apiRoutePairing }],
   ["/api/stock-module-probe", { ANY: apiRouteStockModuleProbe }],
@@ -2775,22 +2791,6 @@ function sipGatewayStatus() {
     registrations: endpoint.registrar.list().map((binding) => ({ username: binding.username, expiresAt: binding.expiresAt })),
     pendingInvite: endpoint.pendingInvite?.state || null, phoneInvite: endpoint.phoneInvite?.state || null,
   };
-}
-
-// Read-only status for the console. Never returns SIP credentials or the
-// console token; configuration errors are safe to show (they name env vars).
-function apiRouteSipGatewayStatus(req, res, url) {
-  const details = sipGatewayStatus();
-  const settings = sipGatewaySettings();
-  const configured = !settings.error;
-  sendJson(res, 200, {
-    ok: true, enabled: process.env.ALLOW_SIP_GATEWAY === "1", configured,
-    ...(configured ? {
-      listenHost: settings.listenHost, sipPort: settings.port, advertiseHost: settings.advertiseHost,
-      rtpPort: settings.rtpPort, atPort: settings.atPort, audioEnabled: settings.audioEnabled,
-    } : { error: settings.error }),
-    ...details,
-  });
 }
 
 if (require.main === module) {
