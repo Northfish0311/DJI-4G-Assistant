@@ -82,7 +82,7 @@ Windows 本机（Electron 主进程里的 Node HTTP server）
 - `SIP_GATEWAY_USER`、`SIP_GATEWAY_PASSWORD`（必填，独立于控制台 token）
 - 可选：`SIP_GATEWAY_REALM`（dji4g）、`SIP_GATEWAY_HOST`（默认 127.0.0.1）、`SIP_GATEWAY_PORT`（默认 5060）、`SIP_GATEWAY_ADVERTISE_HOST`（通配监听时必须，写手机能到的 IP）、`SIP_GATEWAY_RTP_HOST`、`SIP_GATEWAY_RTP_PORT`（默认 0，临时端口）、`SIP_GATEWAY_POLL_MS`（250–10000，默认 1000）
 
-`startSipGatewayIfConfigured()` / `sipGatewayStatus()` 已从 `web/server.js` 导出。手机 SIP 客户端填：服务器=<这台电脑的局域网/Tailscale IP>:端口，传输 UDP，用户/密码同上，编码 PCMU/8000。
+`startSipGatewayIfConfigured()` / `sipGatewayStatus()` 已从 `web/server.js` 导出；`GET /api/sip-gateway-status` 返回是否开启/已配置、SIP/RTP 端口、注册数和当前呼叫状态（不返回密码）。手机 SIP 客户端填：服务器=<这台电脑的局域网/Tailscale IP>:端口，传输 UDP，用户/密码同上，编码 PCMU/8000。
 **当前只有信令和 RTP 收发，还没有把模块声卡声音接进来，所以还不能真的听到通话。**
 
 ## 安全与能力边界（必须写进帮助）
