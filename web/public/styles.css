@@ -2333,6 +2333,123 @@ textarea:focus {
   border-bottom: 1px solid rgba(60, 60, 67, 0.11);
 }
 
+/* Remote phone (SIP gateway): keep every label, hint and control inside the card. */
+#sipGatewayPanel {
+  min-width: 0;
+}
+
+#sipGatewayPanel > .panel-subtitle,
+#sipGatewayMessage {
+  padding: 12px 14px 0;
+  overflow-wrap: anywhere;
+}
+
+#sipGatewayMessage:empty {
+  padding-top: 0;
+}
+
+.sip-gateway-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 4px;
+  min-width: 0;
+  padding: 6px 8px 18px;
+}
+
+.sip-gateway-form > .field-row {
+  min-width: 0;
+  padding: 12px 6px 0;
+}
+
+.sip-gateway-form > .field-row label {
+  overflow-wrap: anywhere;
+}
+
+.sip-gateway-form > .field-row input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.sip-gateway-quick-row {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 6px 0;
+}
+
+.sip-gateway-quick-row button {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sip-gateway-form > .panel-subtitle,
+.sip-gateway-form > .sip-gateway-check,
+.sip-gateway-form > #sipGatewaySaveBtn,
+.sip-gateway-form > #sipGatewayFormMessage {
+  grid-column: 1 / -1;
+}
+
+.sip-gateway-form > .panel-subtitle {
+  padding: 8px 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.sip-gateway-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 6px 0;
+  color: var(--ink);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.sip-gateway-check input[type="checkbox"] {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.sip-gateway-check span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sip-gateway-form > #sipGatewaySaveBtn {
+  justify-self: start;
+  width: auto;
+  max-width: 100%;
+  margin: 14px 6px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sip-gateway-form > #sipGatewayFormMessage {
+  margin: 0;
+  padding: 10px 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.sip-gateway-form > #sipGatewayFormMessage:empty {
+  padding-top: 0;
+}
+
+@media (max-width: 720px) {
+  .sip-gateway-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .call-history {
   display: grid;
 }

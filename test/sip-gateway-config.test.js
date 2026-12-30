@@ -15,6 +15,13 @@ test("the Calls page ships an editable gateway settings form and loads its scrip
   assert.match(html, /id="sipGatewayPanel" open/);
   assert.match(html, /id="voiceSetupPanel" open/);
   assert.match(fs.readFileSync(path.join(__dirname, "../web/public/remote-sip.js"), "utf8"), /sip-gateway-config/);
+  const mainStart = html.indexOf('class="call-main"');
+  const gatewayStart = html.indexOf('id="sipGatewayPanel"');
+  const sideStart = html.indexOf('class="call-side"');
+  assert.ok(mainStart > -1 && mainStart < gatewayStart && gatewayStart < sideStart, "gateway panel stays in the wide call-main column");
+  const css = fs.readFileSync(path.join(__dirname, "../web/public/styles.css"), "utf8");
+  assert.match(css, /\.sip-gateway-check input\[type="checkbox"\]\s*\{[^}]*width:\s*18px/, "gateway checkboxes keep their native size");
+  assert.match(css, /\.sip-gateway-form\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/, "gateway fields use two columns on wide screens");
 });
 
 function valid(overrides = {}) {
