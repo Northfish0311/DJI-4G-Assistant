@@ -6,9 +6,10 @@
 // a LAN/Tailscale is an explicit later decision.
 
 const dgram = require("node:dgram");
+const crypto = require("node:crypto");
 const { parseSipMessage, sipHeader, sipHeaders, sipUriUser, buildSipResponse, SipDigestAuth } = require("./sip-message");
 
-const ALLOW = "REGISTER, OPTIONS";
+const ALLOW = "REGISTER, INVITE, OPTIONS";
 const DEFAULT_EXPIRES = 3600;
 
 function parseContact(value) {
@@ -52,7 +53,7 @@ class SipRegistrar {
 }
 
 class SipGatewayEndpoint {
-  constructor({ users = {}, realm = "dji4g", host = "127.0.0.1", port = 0, now = Date.now, logger = null } = {}) {
+  constructor({ users = {}, realm = "dji4g", host = "127.0.0.1", port = 0, now = Date.now, logger = null, callHandler = null } = {}) {
     this.auth = new SipDigestAuth({ users, realm, now });
     this.registrar = new SipRegistrar({ now });
     this.host = host;
@@ -61,6 +62,59 @@ class SipGatewayEndpoint {
     this.socket = null;
     this.realm = realm;
     this.now = now;
+    this.callHandler = callHandler;
+    this.pendingInvite = null;
+    this.inviteTransactions = new Map(); // Via branch -> transaction, retransmit coalescing
+  }
+
+  send(text, rinfo) {
+    if (!this.socket) return false;
+    this.socket.send(text, rinfo.port, rinfo.address, (error) => { if (error) this.logger?.error?.("SIP reply failed: " + error.message); });
+    return true;
+  }
+
+  // Authenticated INVITE from the phone = an outbound call through the module.
+  // The phone gets 100 Trying immediately, then 180 Ringing once the AT dial
+  // command was accepted, or a 4xx/5xx if dialing did not start. The 200 OK +
+  // SDP answer and ACK/BYE come with the media session in M3.
+  handleInvite(message, rinfo) {
+    const branch = (/\bbranch=([^;,\s]+)/i.exec(sipHeader(message, "via")) || [])[1] || "";
+    const previous = branch ? this.inviteTransactions.get(branch) : null;
+    if (previous) return previous.latest;
+    const caller = sipUriUser(sipHeader(message, "from"));
+    const verdict = this.auth.verify(message, caller);
+    if (!verdict.ok) {
+      return buildSipResponse(message, 401, { headers: { "WWW-Authenticate": this.auth.challenge(verdict.status === "stale"), Allow: ALLOW } });
+    }
+    const number = sipUriUser(message.uri);
+    if (!/^\+?[0-9*#]{3,24}$/.test(number)) return buildSipResponse(message, 404, { headers: { Allow: ALLOW } });
+    if (!this.callHandler || typeof this.callHandler.dial !== "function") return buildSipResponse(message, 503, { headers: { Allow: ALLOW } });
+    if (this.pendingInvite) return buildSipResponse(message, 486, { headers: { Allow: ALLOW } });
+    const toTag = crypto.randomBytes(8).toString("hex");
+    const transaction = { latest: "", message, rinfo, number, toTag, state: "trying" };
+    transaction.latest = buildSipResponse(message, 100);
+    if (branch) this.inviteTransactions.set(branch, transaction);
+    this.pendingInvite = transaction;
+    Promise.resolve().then(() => this.callHandler.dial(number)).then((result) => {
+      if (this.pendingInvite !== transaction) return;
+      if (result?.ok) {
+        transaction.state = "ringing";
+        transaction.latest = buildSipResponse(message, 180, { toTag });
+      } else {
+        this.pendingInvite = null;
+        transaction.state = "failed";
+        transaction.latest = buildSipResponse(message, result?.code === "BUSY" ? 486 : 480, { toTag, headers: { Allow: ALLOW } });
+      }
+      this.send(transaction.latest, rinfo);
+    }).catch((error) => {
+      if (this.pendingInvite !== transaction) return;
+      this.pendingInvite = null;
+      transaction.state = "failed";
+      transaction.latest = buildSipResponse(message, 500, { toTag, headers: { Allow: ALLOW } });
+      this.logger?.error?.("SIP dial failed: " + error.message);
+      this.send(transaction.latest, rinfo);
+    });
+    return transaction.latest;
   }
 
   // A request is a Buffer/string; rinfo is the dgram remote address object.
@@ -71,6 +125,8 @@ class SipGatewayEndpoint {
     if (message.method === "OPTIONS") {
       return buildSipResponse(message, 200, { headers: { Allow: ALLOW, Accept: "application/sdp" } });
     }
+    if (message.method === "INVITE") return this.handleInvite(message, rinfo);
+    if (message.method === "ACK") return null; // ACK for 2xx is sent separately in M3.
     if (message.method !== "REGISTER") {
       return buildSipResponse(message, 405, { headers: { Allow: ALLOW } });
     }
