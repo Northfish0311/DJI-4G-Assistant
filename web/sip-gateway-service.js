@@ -45,6 +45,10 @@ class SipGatewayService {
   async stop() {
     this.running = false;
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    if (this.audio && this.audioOn) {
+      this.audioOn = false;
+      try { await this.audio.stop(); } catch (error) { this.logger?.error?.("SIP call audio stop failed: " + error.message); }
+    }
     try { await this.rtp.stop(); } finally { await this.endpoint.stop(); }
   }
 

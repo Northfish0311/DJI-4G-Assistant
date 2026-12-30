@@ -232,17 +232,22 @@ test("service sends 480 to a ringing phone after the module call has disappeared
   assert.equal(endpoint.pendingInvite, null);
 });
 
-test("service start binds both sockets and stop releases them", async () => {
+test("service start binds both sockets and stop also stops active call audio", async () => {
   const callHandler = { snapshot: async () => ({ ok: false }) };
   const endpoint = new SipGatewayEndpoint({ users: { alice: "secret" }, host: "127.0.0.1", port: 0, callHandler });
   const rtp = new SipRtpSession({ host: "127.0.0.1" });
-  const service = new SipGatewayService({ endpoint, callHandler, rtp, pollIntervalMs: 60000 });
+  const audio = fakeAudio();
+  const service = new SipGatewayService({ endpoint, callHandler, rtp, audio, pollIntervalMs: 60000 });
   await service.start();
   assert.ok(endpoint.socket);
   assert.ok(rtp.socket);
   assert.equal(service.running, true);
+  service.ensureAudio(true);
+  await Promise.resolve();
+  assert.deepEqual(audio.calls, ["start"]);
   await service.stop();
   assert.equal(service.running, false);
   assert.equal(endpoint.socket, null);
   assert.equal(rtp.socket, null);
+  assert.deepEqual(audio.calls, ["start", "stop"]);
 });
