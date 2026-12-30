@@ -428,7 +428,7 @@
               </div>
             </div>
 
-          <details class="panel disclosure-panel voice-setup-panel" id="voiceSetupPanel"><summary><span><strong data-i18n="voiceSetupTitle">Call Audio Setup</strong><small id="voiceSetupSummary"></small></span></summary><div class="voice-setup-content">
+          <details class="panel disclosure-panel voice-setup-panel" id="voiceSetupPanel" open><summary><span><strong data-i18n="voiceSetupTitle">Call Audio Setup</strong><small id="voiceSetupSummary"></small></span></summary><div class="voice-setup-content">
             <div class="panel-head">
               <div>
                 <h2 data-i18n="voiceSetupTitle">Call Audio Setup</h2>
@@ -523,7 +523,7 @@
                 <div class="dial-actions"><button id="dialCallBtn" class="call-answer" data-call-action data-i18n="dialCall">Call</button></div>
               </div>
 
-              <details class="panel call-capability-panel">
+              <details class="panel call-capability-panel" open>
                 <summary><span data-i18n="callCapabilities">Call Capability</span><small data-i18n="advancedDetails">Advanced details</small></summary>
                 <div class="capability-list">
                   <div><span data-i18n="atCallControl">AT call control</span><strong id="atCallState" data-i18n="available">Available</strong></div>
@@ -537,7 +537,7 @@
                 </div>
               </details>
 
-              <details class="panel call-capability-panel" id="sipGatewayPanel">
+              <details class="panel call-capability-panel" id="sipGatewayPanel" open>
                 <summary><span data-i18n="remoteSipGateway">Remote Phone (SIP Gateway)</span><small data-i18n="experimental">Experimental</small></summary>
                 <p class="panel-subtitle" data-i18n="remoteSipGatewayHint">Use a SIP client on your phone through this Windows PC. Requires ALLOW_SIP_GATEWAY and SIP_GATEWAY_* settings. Use only a trusted LAN or Tailscale; never expose SIP/RTP to the internet.</p>
                 <div class="capability-list">
@@ -548,6 +548,11 @@
                 </div>
                 <p id="sipGatewayMessage" class="panel-subtitle" role="status" aria-live="polite"></p>
                 <form id="sipGatewayForm" class="sip-gateway-form" autocomplete="off">
+                  <div class="sip-gateway-quick-row">
+                    <button id="sipGatewayQuickBtn" type="button" data-i18n="remoteSipQuick">One-click enable (recommended)</button>
+                    <button id="sipGatewayStopBtn" type="button" class="secondary" data-i18n="remoteSipQuickStop">Turn off remote gateway</button>
+                  </div>
+                  <p class="panel-subtitle" data-i18n="remoteSipQuickHint">It generates a username/password and picks a local IPv4 automatically. Enter the credentials shown into your phone SIP client.</p>
                   <label class="sip-gateway-check"><input type="checkbox" id="sipGatewayEnabled"> <span data-i18n="remoteSipEnabledLabel">Enable SIP gateway</span></label>
                   <div class="field-row"><label for="sipGatewayUser" data-i18n="remoteSipUser">SIP username</label><input id="sipGatewayUser" maxlength="64" autocomplete="off" spellcheck="false"></div>
                   <div class="field-row"><label for="sipGatewayPassword" data-i18n="remoteSipPassword">SIP password (6+ characters)</label><input id="sipGatewayPassword" type="password" maxlength="128" autocomplete="new-password" data-i18n-placeholder="remoteSipPasswordKeep" placeholder="Leave blank to keep the saved password for the same user."></div>

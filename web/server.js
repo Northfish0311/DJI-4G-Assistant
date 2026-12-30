@@ -2530,6 +2530,7 @@ function apiRouteSipGatewayStatus(req, res, url) {
       listenHost: settings.listenHost, sipPort: settings.port, advertiseHost: settings.advertiseHost,
       rtpPort: settings.rtpPort, atPort: settings.atPort, audioEnabled: settings.audioEnabled, user: settings.user,
     } : { error: settings.error }),
+    localAddresses: localIps(), detectedAtPort: detectedAtPort || null,
     ...details,
   });
 }

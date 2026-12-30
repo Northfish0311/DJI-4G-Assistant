@@ -330,3 +330,21 @@ Object.assign(copy.zh, {
   remoteSipFormHint: "保存会立即停止并重启网关。密码只保存在这台电脑的应用数据目录。",
   remoteSipSave: "保存并应用", remoteSipSaving: "正在应用…", remoteSipSaved: "已保存，SIP 网关设置已应用。", remoteSipSaveFailed: "无法应用 SIP 网关设置。",
 });
+Object.assign(copy.en, {
+  remoteSipQuick: "One-click enable (recommended)", remoteSipQuickStop: "Turn off remote gateway",
+  remoteSipQuickHint: "It generates a username/password and picks a local IPv4 automatically. Enter the credentials shown into your phone SIP client.",
+  remoteSipQuickDone: "Enabled. In your phone SIP client use server {host}:{port}, username {user}, password {password}, UDP, PCMU/8000. Use the same trusted LAN or Tailscale; never expose this port to the internet.",
+  remoteSipQuickStopped: "Remote SIP gateway turned off. Other features are unaffected.",
+  remoteSipNoLanAddress: "No usable local IPv4 address was found. Connect Wi-Fi/Tailscale or fill the form manually.",
+  remoteSipNoCom: "No AT serial port was found. Run Auto Scan / Find AT first or enter it manually.",
+  remoteSipFindingCom: "Looking for the AT serial port...",
+});
+Object.assign(copy.zh, {
+  remoteSipQuick: "一键开启（推荐）", remoteSipQuickStop: "关闭远程网关",
+  remoteSipQuickHint: "会自动生成用户名和密码、自动选本机 IPv4。把下面显示的账号填进手机 SIP 客户端即可。",
+  remoteSipQuickDone: "已开启。手机 SIP 客户端填：服务器 {host}:{port}，用户名 {user}，密码 {password}，传输 UDP，编码 PCMU/8000。手机需和这台电脑在同一可信局域网或 Tailscale；不要把端口暴露到公网。",
+  remoteSipQuickStopped: "已关闭远程 SIP 网关，其他功能不受影响。",
+  remoteSipNoLanAddress: "找不到可用的本机 IPv4 地址。请连接 Wi-Fi/Tailscale，或手动填写表单。",
+  remoteSipNoCom: "找不到 AT 串口。请先点自动扫描，或手动填写 COM 口。",
+  remoteSipFindingCom: "正在查找 AT 串口…",
+});

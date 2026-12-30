@@ -8,10 +8,12 @@ const { validateSipGatewayConfig } = require("../web/server");
 
 test("the Calls page ships an editable gateway settings form and loads its script after api.js", () => {
   const html = fs.readFileSync(path.join(__dirname, "../web/public/index.html"), "utf8");
-  for (const id of ["sipGatewayForm", "sipGatewayEnabled", "sipGatewayUser", "sipGatewayPassword", "sipGatewayHost", "sipGatewayPort", "sipGatewayAdvertiseHost", "sipGatewayCom", "sipGatewayRtpPort", "sipGatewayAudio", "sipGatewaySaveBtn"]) {
+  for (const id of ["sipGatewayForm", "sipGatewayEnabled", "sipGatewayUser", "sipGatewayPassword", "sipGatewayHost", "sipGatewayPort", "sipGatewayAdvertiseHost", "sipGatewayCom", "sipGatewayRtpPort", "sipGatewayAudio", "sipGatewaySaveBtn", "sipGatewayQuickBtn", "sipGatewayStopBtn"]) {
     assert.match(html, new RegExp(`id="${id}"`), id);
   }
   assert.ok(html.indexOf('<script src="/api.js">') < html.indexOf('<script src="/remote-sip.js">'));
+  assert.match(html, /id="sipGatewayPanel" open/);
+  assert.match(html, /id="voiceSetupPanel" open/);
   assert.match(fs.readFileSync(path.join(__dirname, "../web/public/remote-sip.js"), "utf8"), /sip-gateway-config/);
 });
 
