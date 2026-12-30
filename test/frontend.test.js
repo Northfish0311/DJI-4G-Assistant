@@ -207,6 +207,12 @@ test("keeps mobile eSIM profiles readable after desktop refinements", () => {
   assert.match(mobile, /\.rail \{[\s\S]*overflow-x:auto/);
 });
 
+test("stacks the Calls audio bridge status and device pickers when the sidebar is narrow", () => {
+  const css = read("web/public/styles.css");
+  assert.match(css, /\.call-side \.audio-status\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(css, /@media \(min-width: 880px\) and \(max-width: 1040px\)\s*\{[^}]*\.audio-device-grid\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+});
+
 test("aligns unframed System headings, fields and tools on the same edge", () => {
   const css = read("web/public/desktop-refresh.css");
   const rule = selector => {

@@ -2135,6 +2135,13 @@ textarea:focus {
 
 .audio-device-grid button { min-height: 38px; }
 
+@media (min-width: 880px) and (max-width: 1040px) {
+  /* The two-column Calls workspace leaves the card too narrow for two device pickers here. */
+  .audio-device-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .audio-status {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2169,6 +2176,39 @@ textarea:focus {
   overflow-wrap: anywhere;
   color: var(--ink);
   font-size: 13px;
+}
+
+/* The Calls sidebar is narrow: stack the audio bridge rows instead of squeezing three columns. */
+.call-side .audio-status {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 12px;
+}
+
+.call-side .audio-status > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px 12px;
+  border-top: 1px solid rgba(60, 60, 67, 0.13);
+  border-left: 0;
+}
+
+.call-side .audio-status > div:first-child {
+  border-top: 0;
+}
+
+.call-side .audio-status span {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.call-side .audio-status strong {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-top: 0;
+  text-align: right;
 }
 
 .call-side {
