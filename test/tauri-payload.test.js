@@ -32,3 +32,11 @@ test('missing target or unexpected entries leave staging files untouched', t => 
   assert.throws(() => pruneUsbPrebuilds(root), /Unexpected/);
   assert.ok(fs.existsSync(path.join(base, 'linux-x64/usb.node')));
 });
+
+test('check every foreign prebuild before pruning any binaries', t => {
+  const {root, base} = fixture(t, ['linux-x64', 'win32-x64', 'win32-arm64']);
+  fs.writeFileSync(path.join(base, 'win32-arm64/notes.txt'), 'keep');
+  assert.throws(() => pruneUsbPrebuilds(root), /Unexpected USB prebuild file/);
+  assert.ok(fs.existsSync(path.join(base, 'linux-x64/usb.node')));
+  assert.ok(fs.existsSync(path.join(base, 'win32-arm64/notes.txt')));
+});

@@ -1,9 +1,6 @@
 "use strict";
 
-// M1 of the remote-voice gateway: UDP SIP endpoint + REGISTER registrar.
-// It has no call handling and no media yet. The endpoint is deliberately only
-// reachable on the address the caller binds (default loopback); exposing it to
-// a LAN/Tailscale is an explicit later decision.
+// UDP SIP signaling and registration. The gateway service owns the media path.
 
 const dgram = require("node:dgram");
 const crypto = require("node:crypto");
@@ -12,6 +9,7 @@ const { buildAudioAnswerSdp, parseSdp } = require("./sip-media");
 
 const ALLOW = "REGISTER, INVITE, ACK, CANCEL, BYE, OPTIONS";
 const DEFAULT_EXPIRES = 3600;
+const TEARDOWN_TIMEOUT_MS = 32000;
 
 function parseContact(value) {
   const source = String(value || "").trim();
@@ -74,6 +72,42 @@ class SipGatewayEndpoint {
     if (!this.socket) return false;
     this.socket.send(text, rinfo.port, rinfo.address, (error) => { if (error) this.logger?.error?.("SIP reply failed: " + error.message); });
     return true;
+  }
+
+  releaseDialog(transaction) {
+    clearTimeout(transaction.retryTimer);
+    clearTimeout(transaction.expiryTimer);
+    if (this.pendingInvite === transaction) this.pendingInvite = null;
+    if (this.phoneInvite === transaction) this.phoneInvite = null;
+    if (transaction.branch && this.inviteTransactions.get(transaction.branch) === transaction) {
+      this.inviteTransactions.delete(transaction.branch);
+    }
+    transaction.state = "ended";
+    this.onDialogReleased?.(transaction);
+  }
+
+  // UDP replies can be lost. Retry only the original SIP request, never an AT
+  // command. A missing final response must not reserve the single slot forever.
+  sendTeardown(transaction, text) {
+    clearTimeout(transaction.retryTimer);
+    clearTimeout(transaction.expiryTimer);
+    const current = () => this.phoneInvite === transaction || this.pendingInvite === transaction;
+    const retry = (delay) => {
+      transaction.retryTimer = setTimeout(() => {
+        if (!current()) return;
+        this.send(text, transaction.rinfo);
+        retry(Math.min(4000, delay * 2));
+      }, delay);
+      transaction.retryTimer.unref?.();
+    };
+    transaction.expiryTimer = setTimeout(() => {
+      if (!current()) return;
+      this.logger?.warn?.("SIP teardown timed out: " + transaction.state);
+      this.releaseDialog(transaction);
+    }, TEARDOWN_TIMEOUT_MS);
+    transaction.expiryTimer.unref?.();
+    retry(500);
+    this.send(text, transaction.rinfo);
   }
 
   // Authenticated INVITE from the phone = an outbound call through the module.
@@ -162,28 +196,35 @@ class SipGatewayEndpoint {
     const pending = this.pendingInvite;
     if (pending && pending.state === "ending" && sipHeader(message, "call-id") === sipHeader(pending.message, "call-id") && /\sBYE$/i.test(cseq)) {
       if (message.statusCode >= 200) {
-        pending.state = "ended";
-        this.pendingInvite = null;
-        if (pending.branch) this.inviteTransactions.delete(pending.branch);
+        this.releaseDialog(pending);
       }
       return;
     }
     const transaction = this.phoneInvite;
     if (!transaction || sipHeader(message, "call-id") !== transaction.callId) return;
     if (/\sBYE$/i.test(cseq)) {
-      if (transaction.state === "ending" && message.statusCode >= 200) this.phoneInvite = null;
+      if (transaction.state === "ending" && message.statusCode >= 200) this.releaseDialog(transaction);
+      return;
+    }
+    if (transaction.state === "cancelling" && /\sCANCEL$/i.test(cseq) && message.statusCode >= 200) {
+      clearTimeout(transaction.retryTimer); // Still wait for the final INVITE response.
       return;
     }
     if (!/^1\s+INVITE$/i.test(cseq)) return;
     const code = message.statusCode;
+    if (transaction.state === "ending" || transaction.state === "active") {
+      if (code >= 200 && code < 300 && transaction.lastAck) this.send(transaction.lastAck, rinfo);
+      return;
+    }
+    const cancelling = transaction.state === "cancelling";
+    if (cancelling && code < 200) return;
     if (code >= 100 && code < 200) { if (code !== 100) transaction.state = "ringing"; return; }
     if (code >= 200 && code < 300) {
-      if (transaction.state === "active" && transaction.lastAck) { this.send(transaction.lastAck, rinfo); return; }
       const sdp = parseSdp(message.body);
       if (!sdp || !sdp.pcmu) {
         this.logger?.error?.("SIP incoming answer had no PCMU/8000 SDP.");
         transaction.state = "failed";
-        this.phoneInvite = null;
+        this.releaseDialog(transaction);
         return;
       }
       transaction.remoteMedia = { address: sdp.address, port: sdp.port };
@@ -201,6 +242,8 @@ class SipGatewayEndpoint {
       });
       transaction.state = "active";
       this.send(transaction.lastAck, rinfo);
+      // A 200 INVITE can cross our CANCEL. Close that SIP leg only.
+      if (cancelling) { this.endIncomingByModule(); return; }
       if (typeof this.callHandler?.answer === "function") {
         Promise.resolve().then(() => this.callHandler.answer()).then((result) => {
           if (result?.ok === false) this.logger?.error?.("SIP incoming answer failed: " + (result.error || result.code || "unknown"));
@@ -209,11 +252,7 @@ class SipGatewayEndpoint {
       return;
     }
     if (code >= 300) {
-      if (transaction.state === "cancelling") {
-        transaction.state = "cancelled";
-        this.phoneInvite = null;
-        return;
-      }
+      if (cancelling) { this.releaseDialog(transaction); return; }
       transaction.state = "rejected";
       this.phoneInvite = null;
       if (typeof this.callHandler?.hangup === "function") Promise.resolve().then(() => this.callHandler.hangup()).catch(() => {});
@@ -235,7 +274,7 @@ class SipGatewayEndpoint {
       },
     });
     transaction.state = "cancelling";
-    this.send(text, transaction.rinfo);
+    this.sendTeardown(transaction, text);
     return true;
   }
 
@@ -277,7 +316,7 @@ class SipGatewayEndpoint {
 
   handleAck(message) {
     const transaction = this.pendingInvite;
-    if (transaction && sipHeader(message, "call-id") === sipHeader(transaction.message, "call-id")) transaction.state = "active";
+    if (transaction?.state === "accepted" && sipHeader(message, "call-id") === sipHeader(transaction.message, "call-id")) transaction.state = "active";
     return null;
   }
 
@@ -304,17 +343,16 @@ class SipGatewayEndpoint {
     const callId = sipHeader(message, "call-id");
     const pending = this.pendingInvite;
     if (pending && callId === sipHeader(pending.message, "call-id")) {
-      if (pending.branch) this.inviteTransactions.delete(pending.branch);
-      pending.state = "ended";
-      this.pendingInvite = null;
-      this.hangupModuleFromSip();
+      const ending = pending.state === "ending";
+      this.releaseDialog(pending);
+      if (!ending) this.hangupModuleFromSip();
       return buildSipResponse(message, 200);
     }
     const incoming = this.phoneInvite;
     if (incoming && callId === incoming.callId) {
-      incoming.state = "ended";
-      this.phoneInvite = null;
-      this.hangupModuleFromSip();
+      const ending = ["ending", "cancelling"].includes(incoming.state);
+      this.releaseDialog(incoming);
+      if (!ending) this.hangupModuleFromSip();
       return buildSipResponse(message, 200);
     }
     return buildSipResponse(message, 481, { headers: { Allow: ALLOW } });
@@ -340,7 +378,7 @@ class SipGatewayEndpoint {
         "Max-Forwards": "70", From: from, To: phoneFrom, "Call-ID": sipHeader(request, "call-id"), CSeq: `${cseq} BYE`,
       },
     });
-    this.send(text, transaction.rinfo);
+    this.sendTeardown(transaction, text);
     return true;
   }
 
@@ -359,7 +397,7 @@ class SipGatewayEndpoint {
         "Call-ID": transaction.callId, CSeq: "2 BYE",
       },
     });
-    this.send(text, transaction.rinfo);
+    this.sendTeardown(transaction, text);
     return true;
   }
 
@@ -433,6 +471,10 @@ class SipGatewayEndpoint {
   }
 
   stop() {
+    if (this.pendingInvite) this.releaseDialog(this.pendingInvite);
+    if (this.phoneInvite) this.releaseDialog(this.phoneInvite);
+    this.inviteTransactions.clear();
+    this.registrar.clear();
     const socket = this.socket;
     this.socket = null;
     if (!socket) return Promise.resolve();

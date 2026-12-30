@@ -66,7 +66,18 @@
       if (data.pendingInvite) set("sipGatewayCallState", `${t("outgoingCall")} · ${data.pendingInvite}`);
       else if (data.phoneInvite) set("sipGatewayCallState", `${t("incomingCall")} · ${data.phoneInvite}`);
       else set("sipGatewayCallState", t("remoteSipIdle"));
+      const frames = data.audioFrames;
       if (data.audioEnabled === false) set("sipGatewayMessage", t("remoteSipSignalingOnly"));
+      else if (data.audioState === "start_failed") set("sipGatewayMessage", t("remoteSipAudioFailed"));
+      else if (data.audioState === "stop_failed") set("sipGatewayMessage", t("remoteSipAudioStopFailed"));
+      else if (data.audioState === "disconnected") set("sipGatewayMessage", t("remoteSipAudioLost"));
+      else if (data.audioState === "connected" && frames?.elapsedMs >= 5000) {
+        const phone = frames.fromPhone.recent;
+        const module = frames.fromModule.recent;
+        if (!phone || !module) {
+          set("sipGatewayMessage", t(!phone && !module ? "remoteSipNoFrames" : !phone ? "remoteSipNoPhone" : "remoteSipNoModule"));
+        }
+      }
     }
     if (!formLoaded && data.configured) fillForm(data);
     if (formMessage && !saving && !formMessage.textContent) {

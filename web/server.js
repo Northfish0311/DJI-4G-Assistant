@@ -2888,6 +2888,8 @@ function sipGatewayStatus() {
   const endpoint = sipGatewayRuntime.endpoint;
   return {
     running: true, sip: endpoint.address(), rtp: sipGatewayRuntime.rtp.address(),
+    audioState: sipGatewayRuntime.audioState,
+    audioFrames: sipGatewayRuntime.audioOn ? sipGatewayRuntime.audio?.diagnostics() : null,
     registrations: endpoint.registrar.list().map((binding) => ({ username: binding.username, expiresAt: binding.expiresAt })),
     pendingInvite: endpoint.pendingInvite?.state || null, phoneInvite: endpoint.phoneInvite?.state || null,
   };

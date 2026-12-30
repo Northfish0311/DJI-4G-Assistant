@@ -7,7 +7,7 @@
 // - 该卡第一次出现：不记录（没观察到区间，不把历史累计当成本期用量）
 // - 同一网卡、计数前进：记差值（应用关闭期间的流量下次启动会一并算进来）
 // - 同一网卡、计数回退：网卡重建，当前计数即重建以来的用量
-// - 换了网卡：关系未知，本条样本记 0，之后重新按差值累计
+// - 切换网卡或卡身份（包括未知卡）时只建立基线，不能跨卡计算同一段增量
 
 const TRAFFIC_LEDGER_KEY = "trafficLedger";
 const TRAFFIC_LEDGER_VERSION = 1;
@@ -57,7 +57,11 @@ function trafficRecordSample(ledger, sample) {
   if (!ledger || !Number.isFinite(rx) || !Number.isFinite(tx) || rx < 0 || tx < 0) return null;
   const cardKey = String(sample.cardKey || "unknown");
   const adapterKey = String(sample.adapterKey || "");
-  const at = new Date(Number(sample.at) || Date.now());
+  const at = new Date(Number(sample.at ?? Date.now()));
+  const previous = ledger.lastSample;
+  if (!Number.isFinite(at.getTime()) || at.getTime() < previous?.at) return null;
+  // v1 旧账本只有每张卡的末次读数，无法确定上一条属于谁。保留历史，重新采样。
+  ledger.lastSample = { cardKey, at: at.getTime() };
   let card = ledger.cards[cardKey];
   if (!card) {
     // 首次见到这张卡：只记下计数起点，不虚构历史用量。
@@ -66,7 +70,7 @@ function trafficRecordSample(ledger, sample) {
   }
   let deltaRx;
   let deltaTx;
-  if (card.adapter !== adapterKey) {
+  if (previous?.cardKey !== cardKey || card.adapter !== adapterKey) {
     deltaRx = 0;
     deltaTx = 0;
   } else {
@@ -170,8 +174,9 @@ function trafficLedgerSetSetting(name, value) {
 // renderTraffic 的挂钩点：可靠样本才记账。
 function recordTrafficSample(sample) {
   const ledger = trafficLedgerLoad();
+  const previousCard = ledger.lastSample?.cardKey;
   const delta = trafficRecordSample(ledger, sample);
-  trafficLedgerSave(false);
+  trafficLedgerSave(previousCard !== ledger.lastSample?.cardKey);
   return delta;
 }
 

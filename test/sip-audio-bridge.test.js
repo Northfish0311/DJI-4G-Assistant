@@ -57,6 +57,7 @@ test("SipAudioBridge starts with an interactive selection, forwards PCM both way
   assert.equal(await starting, true);
   assert.equal(bridge.running, true);
   assert.equal(typeof rtp.onPcm, "function");
+  assert.equal(bridge.diagnostics().fromPhone.firstMs, null);
 
   rtp.onPcm(Int16Array.from({length:160}, (_, i) => i - 80));
   await new Promise((resolve) => setImmediate(resolve));
@@ -64,11 +65,15 @@ test("SipAudioBridge starts with an interactive selection, forwards PCM both way
   assert.ok(outbound);
   assert.equal(decodePcmLine(outbound)[0], -80);
   assert.equal(decodePcmLine(outbound)[159], 79);
+  assert.equal(bridge.diagnostics().fromPhone.count, 1);
+  assert.equal(bridge.diagnostics().fromModule.count, 0);
 
   const inbound = Int16Array.from({length:160}, (_, i) => -i);
   child.stdout.write(encodePcmLine(inbound));
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(rtp.sent[0], inbound);
+  assert.equal(bridge.diagnostics().fromModule.count, 1);
+  assert.ok(bridge.diagnostics().fromModule.firstMs >= 0);
 
   const stopping = bridge.stop();
   child.emit("exit", 0, null);
@@ -76,4 +81,26 @@ test("SipAudioBridge starts with an interactive selection, forwards PCM both way
   assert.equal(bridge.running, false);
   assert.equal(rtp.onPcm, null);
   assert.equal(writes.join("").includes("QUIT"), true);
+});
+
+test("restarting the audio process resets counters and ignores buffered frames from the previous process", async () => {
+  const old = fakeChild(), next = fakeChild();
+  const children = [old, next];
+  const bridge = new SipAudioBridge({
+    selection: { ModemIn: "input", ModemOut: "output" },
+    rtp: { sendPcm: () => true }, spawnProcess: () => children.shift(),
+  });
+  const first = bridge.start();
+  const pcm = encodePcmLine(new Int16Array(160));
+  old.stdout.write("READY\n" + pcm);
+  await first;
+  assert.equal(bridge.diagnostics().fromModule.count, 1);
+  old.kill();
+  const second = bridge.start();
+  next.stdout.write("READY\n");
+  await second;
+  old.stdout.write(pcm);
+  assert.equal(bridge.diagnostics().fromModule.count, 0);
+  next.kill();
+  await bridge.stop();
 });

@@ -27,6 +27,12 @@ class SipCallAudioController {
     return next;
   }
 
+  get disconnected() { return this.active && this.bridge.running === false; }
+
+  diagnostics() {
+    return this.active ? this.bridge.diagnostics?.() ?? null : null;
+  }
+
   start() {
     return this.serialize(async () => {
       if (this.active) return true;

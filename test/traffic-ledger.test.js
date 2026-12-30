@@ -79,13 +79,44 @@ test("cards never mix: an unknown signature keeps its own bucket", () => {
   const f = fixture();
   const ledger = f.trafficLedgerLoad();
   f.trafficRecordSample(ledger, { cardKey: "unknown", adapterKey: "eth0", rx: 100, tx: 0, at: NOW });
-  f.trafficRecordSample(ledger, { cardKey: "SIG1", adapterKey: "eth0", rx: 100, tx: 0, at: NOW });
   f.trafficRecordSample(ledger, { cardKey: "unknown", adapterKey: "eth0", rx: 110, tx: 0, at: NOW });
+  f.trafficRecordSample(ledger, { cardKey: "SIG1", adapterKey: "eth0", rx: 120, tx: 0, at: NOW });
   f.trafficRecordSample(ledger, { cardKey: "SIG1", adapterKey: "eth0", rx: 500, tx: 0, at: NOW });
+  f.trafficRecordSample(ledger, { cardKey: "unknown", adapterKey: "eth0", rx: 520, tx: 0, at: NOW });
   assert.equal(ledger.cards.unknown.days["2026-12-26"].rx, 10);
-  assert.equal(ledger.cards.SIG1.days["2026-12-26"].rx, 400);
+  assert.equal(ledger.cards.SIG1.days["2026-12-26"].rx, 380);
   const onlyUnknown = f.trafficWindowTotals(ledger, "all", NOW, 5, "unknown");
   assert.equal(onlyUnknown.rx, 10);
+});
+
+test("returning to A never charges B's interval to A, even across a reload", () => {
+  let f = fixture();
+  const take = (cardKey, rx) => f.recordTrafficSample({ cardKey, adapterKey: "USB", rx, tx: rx * 2, at: NOW });
+  take("A", 100);
+  take("A", 150);
+  take("B", 150);
+  const stored = f.store.get("trafficLedger");
+  f = fixture();
+  f.store.set("trafficLedger", stored);
+  take("B", 250);
+  take("A", 250);
+  take("A", 270);
+  const ledger = f.trafficLedgerLoad();
+  assert.deepEqual(plain(f.trafficWindowTotals(ledger, "all", NOW, 1, "A")), { rx: 70, tx: 140 });
+  assert.deepEqual(plain(f.trafficWindowTotals(ledger, "all", NOW, 1, "B")), { rx: 100, tx: 200 });
+  assert.deepEqual(plain(f.trafficWindowTotals(ledger, "all", NOW, 1)), { rx: 170, tx: 340 });
+  assert.match(f.trafficLedgerCsv(ledger), /,A,70,140,210/);
+});
+
+test("legacy totals survive a fresh baseline and out-of-order samples cannot roll it back", () => {
+  const f = fixture();
+  const ledger = { v: 1, cards: { A: { adapter: "USB", last: { rx: 30, tx: 5 },
+    days: { "2026-12-26": { rx: 10, tx: 2 } } } } };
+  const take = (rx, offset) => f.trafficRecordSample(ledger, { cardKey: "A", adapterKey: "USB", rx, tx: 5, at: +NOW + offset });
+  take(100, 0);
+  take(80, -1000);
+  take(110, 1000);
+  assert.deepEqual(plain(f.trafficWindowTotals(ledger, "all", NOW, 1)), { rx: 20, tx: 2 });
 });
 
 test("window totals split today, last 7 days, billing cycle and all time", () => {

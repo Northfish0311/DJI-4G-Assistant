@@ -15,10 +15,23 @@ function pruneUsbPrebuilds(payload) {
     }
     const target = path.join(prebuilds, e.name);
     if (path.dirname(fs.realpathSync(target)) !== prebuilds) throw Error('USB prebuild escapes staging directory');
-    return target;
+    const files = fs.readdirSync(target, {withFileTypes: true}).map(file => {
+      if (!file.isFile() || file.isSymbolicLink() || !file.name.endsWith('.node')) {
+        throw Error('Unexpected USB prebuild file');
+      }
+      return path.join(target, file.name);
+    });
+    return {target, files};
   });
-  for (const target of removed) fs.rmSync(target, {recursive: true});
-  return removed.map(target => path.basename(target));
+  // These prebuilds are flat. Remove only the files validated above, then
+  // require an empty directory rather than trusting recursive deletion.
+  for (const {target, files} of removed) {
+    for (const file of files) fs.unlinkSync(file);
+    fs.rmdirSync(target);
+  }
+  const remaining = fs.readdirSync(prebuilds);
+  if (remaining.length !== 1 || remaining[0] !== 'win32-x64') throw Error('Incomplete USB prebuild cleanup');
+  return removed.map(({target}) => path.basename(target));
 }
 
 module.exports = {pruneUsbPrebuilds};

@@ -56,14 +56,37 @@ class SipAudioBridge {
     this.ready = false;
     this.stopping = false;
     this.previousOnPcm = null;
-    this.onPcmForward = (samples) => this._sendToChild(samples);
+    this.onPcmForward = samples => {
+      if (this._sendToChild(samples)) this.noteFrame(this.frames.fromPhone);
+    };
+    this.frames = null;
   }
 
   get running() { return Boolean(this.child && this.ready); }
 
+  noteFrame(direction) {
+    const elapsed = Math.round(performance.now() - this.frames.start);
+    direction.count++;
+    direction.firstMs ??= elapsed;
+    direction.lastMs = elapsed;
+  }
+
+  diagnostics() {
+    if (!this.frames) return null;
+    const elapsed = Math.round(performance.now() - this.frames.start);
+    const summary = ({ count, firstMs, lastMs }) => ({
+      count, firstMs: firstMs ?? null, recent: count > 0 && elapsed - lastMs < 5000,
+    });
+    return {
+      elapsedMs: elapsed, fromPhone: summary(this.frames.fromPhone),
+      fromModule: summary(this.frames.fromModule),
+    };
+  }
+
   start() {
     if (this.child) return Promise.resolve(this.ready);
     this.stopping = false;
+    this.frames = { start: performance.now(), fromPhone: { count: 0 }, fromModule: { count: 0 } };
     const child = this.spawnProcess(this.executable, ["--sip-bridge"], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
     this.child = child;
     this.ready = false;
@@ -78,6 +101,7 @@ class SipAudioBridge {
       };
       const timer = setTimeout(() => finish(new Error("voice bridge READY timeout")), this.timeoutMs);
       this.lines.on("line", (line) => {
+        if (this.child !== child) return;
         if (line === "READY") {
           if (settled) return;
           settled = true;
@@ -88,9 +112,9 @@ class SipAudioBridge {
           resolve(true);
           return;
         }
-        if (line.startsWith("PCM ")) {
+        if (this.ready && line.startsWith("PCM ")) {
           const samples = decodePcmLine(line);
-          if (samples) this.rtp.sendPcm(samples);
+          if (samples && this.rtp.sendPcm(samples)) this.noteFrame(this.frames.fromModule);
         }
       });
       child.stderr?.on("data", (chunk) => this.logger?.error?.("sip voice bridge: " + String(chunk).trim()));

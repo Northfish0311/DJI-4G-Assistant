@@ -35,6 +35,141 @@ function fakeAudio() {
   return { calls, start: async () => { calls.push("start"); return true; }, stop: async () => { calls.push("stop"); return true; } };
 }
 
+function gatewayFixture(t, outbound = false) {
+  const callHandler = { snapshot: async () => ({ ok: false }) };
+  const endpoint = new SipGatewayEndpoint({ callHandler });
+  const sent = [];
+  endpoint.send = text => sent.push(parseSipMessage(text).method);
+  const audio = fakeAudio();
+  const rtp = { address: () => ({ port: 41000 }), setRemote: () => true, stop: async () => {} };
+  const service = new SipGatewayService({ endpoint, rtp, audio });
+  const tx = {
+    state: "active", callId: "fixture", binding: { uri: "sip:test@localhost" },
+    remoteMedia: { address: "127.0.0.1", port: 42000 }, rinfo: {}, branch: "fixture-branch",
+    message: parseSipMessage(unsignedInvite()),
+  };
+  if (outbound) {
+    endpoint.pendingInvite = tx;
+    endpoint.inviteTransactions.set(tx.branch, tx);
+  } else endpoint.phoneInvite = tx;
+  const voice = { direction: outbound ? "outgoing" : "incoming", id: 1, state: "active", isVoice: true };
+  const observe = (...voiceCalls) => service.applySnapshot({ ok: true, activity: 4, voiceCalls });
+  t.after(() => service.stop());
+  return { service, endpoint, audio, sent, voice, observe, tx };
+}
+
+const idle = { ok: true, activity: 0, voiceCalls: [] };
+for (const outbound of [true, false]) {
+  const direction = outbound ? "outgoing" : "incoming";
+  test(direction + ": a missing CLCC row while CPAS is busy or unknown is not a hangup", async t => {
+    const { service, sent, voice, observe, tx } = gatewayFixture(t, outbound);
+    await observe(voice);
+    for (const activity of [4, null, 3]) {
+      await service.applySnapshot({ ...idle, activity });
+      assert.equal(tx.state, "active");
+      assert.deepEqual(sent, []);
+      await observe(voice);
+      assert.equal(service.audioOn, true);
+    }
+    assert.equal(await service.applySnapshot(idle), "bye");
+  });
+
+  test(direction + ": held or multiple calls pause audio; another call cannot inherit it", async t => {
+    const { service, audio, voice, observe, sent } = gatewayFixture(t, outbound);
+    await observe(voice);
+    await observe({ ...voice, state: "held" });
+    assert.equal(service.audioOn, false);
+    await observe(voice);
+    await observe(voice, { ...voice, id: 2, state: "waiting" });
+    assert.equal(service.audioOn, false);
+    await observe({ ...voice, id: 2 });
+    assert.deepEqual(audio.calls, ["start", "stop", "start", "stop"]);
+    assert.deepEqual(sent, ["BYE"]);
+  });
+
+  test(direction + ": lost BYE replies lead to bounded retries and release the call slot", async t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { service, endpoint, sent, voice, observe } = gatewayFixture(t, outbound);
+    await observe(voice);
+    await service.applySnapshot(idle);
+    for (let i = 0; i < 70; i++) t.mock.timers.tick(500);
+    assert.equal(endpoint.pendingInvite || endpoint.phoneInvite, null);
+    assert.equal(endpoint.inviteTransactions.size, 0);
+    assert.ok(sent.length > 1 && sent.length <= 12);
+    const count = sent.length;
+    t.mock.timers.tick(60000);
+    assert.equal(sent.length, count);
+    endpoint.registrar.put("next", { uri: "sip:next@localhost" }, { address: "127.0.0.1", port: 5061 }, 60);
+    assert.equal(await observe({ ...voice, direction: "incoming", state: "incoming" }), "invite");
+  });
+}
+
+test("stop fences an outstanding modem poll before it can restart audio", async t => {
+  const { service, audio, voice, observe } = gatewayFixture(t);
+  service.running = true;
+  await observe(voice);
+  let finish;
+  service.callHandler.snapshot = () => new Promise(resolve => { finish = resolve; });
+  const pending = service.pollOnce();
+  await service.stop();
+  finish({ ok: true, activity: 4, voiceCalls: [voice] });
+  await pending;
+  assert.deepEqual(audio.calls, ["start", "stop"]);
+  assert.equal(service.audioOn, false);
+});
+
+test("an exited bridge is released before retrying, and only on the same active call", async t => {
+  const { service, audio, voice, observe, sent } = gatewayFixture(t);
+  await observe(voice);
+  await service.audioTask;
+  audio.disconnected = true;
+  assert.equal(await observe(voice), "bridge_disconnected");
+  await service.audioTask;
+  assert.equal(service.audioState, "disconnected");
+  audio.disconnected = false;
+  await observe(voice);
+  await service.audioTask;
+  assert.equal(service.audioState, "connected");
+  assert.deepEqual(audio.calls, ["start", "stop", "start"]);
+  assert.deepEqual(sent, []);
+  await observe({ ...voice, direction: "outgoing" });
+  assert.equal(service.audioOn, false);
+  assert.deepEqual(sent, ["BYE"]);
+});
+
+test("repeated calls clean up immediately after BYE, without old retry timers", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { service, endpoint, sent, voice, observe } = gatewayFixture(t);
+  endpoint.registrar.put("test", { uri: "sip:test@localhost" }, { address: "127.0.0.1", port: 5061 }, 120);
+  for (let i = 0; i < 10; i++) {
+    if (i) {
+      assert.equal(await observe({ ...voice, state: "incoming" }), "invite");
+      endpoint.phoneInvite.state = "active";
+      endpoint.phoneInvite.remoteMedia = { address: "127.0.0.1", port: 42000 };
+    }
+    await observe(voice);
+    assert.equal(service.audioOn, true);
+    const id = endpoint.phoneInvite.callId;
+    await service.applySnapshot(idle);
+    endpoint.handleResponse(parseSipMessage("SIP/2.0 200 OK\r\nCall-ID: " + id + "\r\nCSeq: 2 BYE\r\n\r\n"), {});
+    assert.equal(endpoint.phoneInvite, null);
+    assert.equal(service.audioOn, false);
+  }
+  t.mock.timers.tick(35000);
+  assert.equal(sent.filter(method => method === "BYE").length, 10);
+});
+
+test("lost CANCEL final response expires; a late ringing response cannot reopen it", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { service, endpoint, tx } = gatewayFixture(t);
+  tx.state = "ringing";
+  await service.applySnapshot(idle);
+  endpoint.handleResponse(parseSipMessage("SIP/2.0 180 Ringing\r\nCall-ID: fixture\r\nCSeq: 1 INVITE\r\n\r\n"), {});
+  assert.equal(tx.state, "cancelling");
+  for (let i = 0; i < 70; i++) t.mock.timers.tick(500);
+  assert.equal(endpoint.phoneInvite, null);
+});
+
 function signedInvite(port, challengeNonce) {
   const uri = "sip:10086@dji4g";
   const response = digestResponse({ username: "alice", password: "secret", realm: "dji4g", nonce: challengeNonce, method: "INVITE", uri, nc: "00000001", cnonce: "service-cnonce" });
