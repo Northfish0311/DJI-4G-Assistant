@@ -298,3 +298,17 @@ Object.assign(copy.en, {lanLocale: "en", lanOn: "LAN access is on", lanBadgeHint
 Object.assign(copy.zh, {lanLocale: "zh", lanOn: "局域网访问已开启", lanBadgeHint: "同一局域网内的设备可以连接这台电脑。在公共网络或临时热点下建议关闭。", lanOff: "局域网访问已关闭", lanEnable: "开启局域网访问", lanDisable: "关闭局域网访问", lanReset: "重置配对密码", lanFailed: "没有改成功，请重试。", lanBusy: "请先等当前操作或通话结束。", pairingLanOff: "局域网访问已关闭，点击下方按钮开启后即可连接手机或平板。"});
 Object.assign(copy.en, {callBusyBeforeAction: "The module is ringing or in a call. Finish the call first; no action was taken.", callIdleUnknown: "Could not confirm the module is idle. No action was taken. Refresh and try again."});
 Object.assign(copy.zh, {callBusyBeforeAction: "模块正在振铃或通话，请先结束通话；本次未执行操作。", callIdleUnknown: "无法确认模块已空闲，本次未执行操作。请刷新后重试。"});
+Object.assign(copy.en, {
+  remoteSipGateway: "Remote Phone (SIP Gateway)", remoteSipGatewayHint: "Use a SIP client on your phone through this Windows PC. Requires ALLOW_SIP_GATEWAY and SIP_GATEWAY_* settings. Use only a trusted LAN or Tailscale; never expose SIP/RTP to the internet.",
+  remoteSipState: "Gateway state", remoteSipListen: "SIP / RTP", remoteSipRegistered: "Registered phones", remoteSipCall: "SIP call state",
+  remoteSipNotEnabled: "Off", remoteSipMissingConfig: "Configuration incomplete", remoteSipStopped: "Configured, not running", remoteSipRunning: "Running",
+  remoteSipNotEnabledHint: "Set ALLOW_SIP_GATEWAY=1 and the SIP_GATEWAY_* variables before starting the app. See docs/REMOTE-VOICE-GATEWAY.md.",
+  remoteSipConfigHint: "Fix the missing setting, then restart.", remoteSipStatusFailed: "Could not read SIP gateway status.", remoteSipIdle: "Idle", remoteSipSignalingOnly: "Signaling only (audio disabled)",
+});
+Object.assign(copy.zh, {
+  remoteSipGateway: "手机远程（SIP 网关）", remoteSipGatewayHint: "用手机上的 SIP 客户端经这台 Windows 电脑接打电话。需要设置 ALLOW_SIP_GATEWAY 和 SIP_GATEWAY_*；仅限可信局域网或 Tailscale，切勿把 SIP/RTP 暴露到公网。",
+  remoteSipState: "网关状态", remoteSipListen: "SIP / RTP", remoteSipRegistered: "已注册手机", remoteSipCall: "SIP 通话",
+  remoteSipNotEnabled: "未启用", remoteSipMissingConfig: "配置不完整", remoteSipStopped: "已配置，未运行", remoteSipRunning: "运行中",
+  remoteSipNotEnabledHint: "设置 ALLOW_SIP_GATEWAY=1 和 SIP_GATEWAY_* 环境变量后再启动，详见 docs/REMOTE-VOICE-GATEWAY.md。",
+  remoteSipConfigHint: "请补全缺失的配置并重启。", remoteSipStatusFailed: "读取 SIP 网关状态失败。", remoteSipIdle: "空闲", remoteSipSignalingOnly: "仅信令（未启用音频）",
+});

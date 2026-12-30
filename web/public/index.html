@@ -536,6 +536,18 @@
                   <div><span data-i18n="windowsAudio">Windows audio</span><strong id="windowsAudioState" data-i18n="notChecked">Not checked</strong></div>
                 </div>
               </details>
+
+              <details class="panel call-capability-panel" id="sipGatewayPanel">
+                <summary><span data-i18n="remoteSipGateway">Remote Phone (SIP Gateway)</span><small data-i18n="experimental">Experimental</small></summary>
+                <p class="panel-subtitle" data-i18n="remoteSipGatewayHint">Use a SIP client on your phone through this Windows PC. Requires ALLOW_SIP_GATEWAY and SIP_GATEWAY_* settings. Use only a trusted LAN or Tailscale; never expose SIP/RTP to the internet.</p>
+                <div class="capability-list">
+                  <div><span data-i18n="remoteSipState">Gateway state</span><strong id="sipGatewayState" data-i18n="notChecked">Not checked</strong></div>
+                  <div><span data-i18n="remoteSipListen">SIP / RTP</span><strong id="sipGatewayEndpoint">--</strong></div>
+                  <div><span data-i18n="remoteSipRegistered">Registered phones</span><strong id="sipGatewayRegistrations">--</strong></div>
+                  <div><span data-i18n="remoteSipCall">SIP call state</span><strong id="sipGatewayCallState">--</strong></div>
+                </div>
+                <p id="sipGatewayMessage" class="panel-subtitle" role="status" aria-live="polite"></p>
+              </details>
             </aside>
           </div>
 
@@ -683,6 +695,7 @@
 <script src="/audio.js"></script>
 <script src="/call-flow.js"></script>
 <script src="/api.js"></script>
+<script src="/remote-sip.js"></script>
 <script src="/automation.js"></script>
 <script src="/profile-actions.js"></script>
 <script src="/init.js"></script>
