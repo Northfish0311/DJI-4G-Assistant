@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const dgram = require("node:dgram");
 const { SipGatewayEndpoint } = require("../web/sip-gateway");
 const { SipGatewayService } = require("../web/sip-gateway-service");
+const { startSipGatewayIfConfigured, sipGatewayStatus } = require("../web/server");
 const { SipRtpSession } = require("../web/sip-rtp");
 const { parseSipMessage, sipHeader, parseDigestHeader, digestResponse, buildSipResponse } = require("../web/sip-message");
 const { parseSdp, buildAudioAnswerSdp } = require("../web/sip-media");
@@ -136,6 +137,27 @@ test("service accepts a ringing phone INVITE only once the module call is active
   phone.send(buildSipResponse(bye, 200), endpoint.address().port);
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(endpoint.pendingInvite, null);
+});
+
+test("gateway startup is opt-in and refuses missing credentials without starting a service", async () => {
+  const keys = ["ALLOW_SIP_GATEWAY", "ALLOW_CALL_ACTIONS", "SIP_GATEWAY_COM", "SIP_GATEWAY_USER", "SIP_GATEWAY_PASSWORD"];
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  const savedError = console.error;
+  console.error = () => {};
+  try {
+    delete process.env.ALLOW_SIP_GATEWAY;
+    assert.equal(await startSipGatewayIfConfigured(), null);
+    process.env.ALLOW_SIP_GATEWAY = "1";
+    process.env.ALLOW_CALL_ACTIONS = "1";
+    process.env.SIP_GATEWAY_COM = "COM3";
+    delete process.env.SIP_GATEWAY_USER;
+    delete process.env.SIP_GATEWAY_PASSWORD;
+    assert.equal(await startSipGatewayIfConfigured(), null);
+    assert.equal(sipGatewayStatus().running, false);
+  } finally {
+    console.error = savedError;
+    for (const key of keys) if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key];
+  }
 });
 
 test("service start binds both sockets and stop releases them", async () => {

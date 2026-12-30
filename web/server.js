@@ -15,6 +15,9 @@ const { createSerialQueue } = require("./serial-queue");
 const { createPowerShellHost } = require("./powershell-host");
 const { createNetworkSampler } = require("./network-sampler");
 const { createAtSipCallHandler } = require("./sip-call-handler");
+const { SipGatewayEndpoint } = require("./sip-gateway");
+const { SipGatewayService } = require("./sip-gateway-service");
+const { SipRtpSession } = require("./sip-rtp");
 // The page is served by this server, so a mismatch only happens with a stale cached
 // page or an older companion app; both are worth naming instead of debugging blind.
 const APP_VERSION = (() => {
@@ -2654,6 +2657,7 @@ function startServer() {
       boundPort = server.address().port;
       server.off("error", onError);
       startBonjour();
+      void startSipGatewayIfConfigured().catch((error) => console.error("SIP_GATEWAY_START " + error.message));
       const access = consoleAddresses();
       console.log(`DJI 4G Assistant running on ${access.localUrl}`);
       console.log("");
@@ -2693,6 +2697,68 @@ function sipCallHandler(portName) {
   return createAtSipCallHandler({ portName, enqueueSerial, runAtCommands, parseCallStatusResult, callIdleFailure, atAccepted, buildCallAction });
 }
 
+let sipGatewayRuntime = null;
+
+// Environment-only MVP entry point. Disabled unless ALLOW_SIP_GATEWAY=1 is set.
+// No credentials are ever written to logs; realm/port/COM can be overridden.
+function sipGatewaySettings() {
+  const listenHost = process.env.SIP_GATEWAY_HOST || "127.0.0.1";
+  const port = Number(process.env.SIP_GATEWAY_PORT || 5060);
+  const advertiseHost = process.env.SIP_GATEWAY_ADVERTISE_HOST || listenHost;
+  const rtpPort = Number(process.env.SIP_GATEWAY_RTP_PORT || 0);
+  const pollMs = Number(process.env.SIP_GATEWAY_POLL_MS || 1000);
+  const atPort = String(process.env.SIP_GATEWAY_COM || detectedAtPort || "").toUpperCase();
+  const user = process.env.SIP_GATEWAY_USER || "";
+  const password = process.env.SIP_GATEWAY_PASSWORD || "";
+  if (!/^COM\d+$/.test(atPort)) return { error: "SIP_GATEWAY_COM (or a previously detected AT port) is required." };
+  if (!user || !password) return { error: "SIP_GATEWAY_USER and SIP_GATEWAY_PASSWORD are required." };
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return { error: "SIP_GATEWAY_PORT is invalid." };
+  if (!Number.isInteger(rtpPort) || rtpPort < 0 || rtpPort > 65535) return { error: "SIP_GATEWAY_RTP_PORT is invalid." };
+  if (!Number.isFinite(pollMs) || pollMs < 250 || pollMs > 10000) return { error: "SIP_GATEWAY_POLL_MS must be 250-10000." };
+  if (["0.0.0.0", "::"].includes(listenHost) && !process.env.SIP_GATEWAY_ADVERTISE_HOST) return { error: "SIP_GATEWAY_ADVERTISE_HOST is required when binding a wildcard address." };
+  if (process.env.ALLOW_CALL_ACTIONS !== "1") return { error: "ALLOW_CALL_ACTIONS=1 is also required for the gateway's AT call controls." };
+  return {
+    listenHost, port, advertiseHost, rtpPort, pollMs, atPort, user, password,
+    realm: process.env.SIP_GATEWAY_REALM || "dji4g",
+    rtpHost: process.env.SIP_GATEWAY_RTP_HOST || (listenHost === "0.0.0.0" ? "0.0.0.0" : listenHost),
+  };
+}
+
+async function startSipGatewayIfConfigured() {
+  if (sipGatewayRuntime || process.env.ALLOW_SIP_GATEWAY !== "1") return null;
+  const settings = sipGatewaySettings();
+  if (settings.error) {
+    console.error("SIP_GATEWAY_CONFIG " + settings.error);
+    return null;
+  }
+  const callHandler = sipCallHandler(settings.atPort);
+  const endpoint = new SipGatewayEndpoint({
+    users: { [settings.user]: settings.password }, realm: settings.realm,
+    host: settings.listenHost, port: settings.port, advertiseHost: settings.advertiseHost,
+    callHandler, logger: console,
+  });
+  const rtp = new SipRtpSession({ host: settings.rtpHost, port: settings.rtpPort });
+  const service = new SipGatewayService({ endpoint, callHandler, rtp, pollIntervalMs: settings.pollMs, logger: console });
+  await service.start();
+  sipGatewayRuntime = service;
+  console.log(`SIP gateway listening on ${settings.listenHost}:${endpoint.address().port}; RTP ${rtp.address().port}; AT ${settings.atPort}`);
+  server.once("close", () => {
+    if (sipGatewayRuntime === service) sipGatewayRuntime = null;
+    service.stop().catch((error) => console.error("SIP_GATEWAY_STOP " + error.message));
+  });
+  return service;
+}
+
+function sipGatewayStatus() {
+  if (!sipGatewayRuntime) return { running: false };
+  const endpoint = sipGatewayRuntime.endpoint;
+  return {
+    running: true, sip: endpoint.address(), rtp: sipGatewayRuntime.rtp.address(),
+    registrations: endpoint.registrar.list().map((binding) => ({ username: binding.username, expiresAt: binding.expiresAt })),
+    pendingInvite: endpoint.pendingInvite?.state || null, phoneInvite: endpoint.phoneInvite?.state || null,
+  };
+}
+
 if (require.main === module) {
   startServer().catch((error) => {
     console.error(error.stack || error.message);
@@ -2707,3 +2773,5 @@ module.exports.verifyVoiceSession = verifyVoiceSession;
 module.exports.callIdleFailure = callIdleFailure;
 module.exports.summarizeRoutes = summarizeRoutes;
 module.exports.sipCallHandler = sipCallHandler;
+module.exports.startSipGatewayIfConfigured = startSipGatewayIfConfigured;
+module.exports.sipGatewayStatus = sipGatewayStatus;
