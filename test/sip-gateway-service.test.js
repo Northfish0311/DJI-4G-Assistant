@@ -201,6 +201,37 @@ test("gateway startup is opt-in and refuses missing credentials without starting
   }
 });
 
+test("service sends 480 to a ringing phone after the module call has disappeared for two polls", async (t) => {
+  const callHandler = { dial: async () => ({ ok: true }), snapshot: async () => ({ ok: false }) };
+  const endpoint = new SipGatewayEndpoint({ users: { alice: "secret" }, host: "127.0.0.1", port: 0, advertiseHost: "192.0.2.10", callHandler });
+  const rtp = new SipRtpSession({ host: "127.0.0.1" });
+  const service = new SipGatewayService({ endpoint, callHandler, rtp });
+  await endpoint.start();
+  await rtp.start();
+  t.after(() => Promise.all([rtp.stop(), endpoint.stop()]));
+  const phone = udpClient(t);
+  await phone.ready;
+
+  phone.send(unsignedInvite(), endpoint.address().port);
+  const challenge = await phone.next();
+  assert.equal(challenge.statusCode, 401);
+  const digest = parseDigestHeader(sipHeader(challenge, "www-authenticate"));
+  phone.send(signedInvite(endpoint.address().port, digest.nonce), endpoint.address().port);
+  assert.equal((await phone.next()).statusCode, 100);
+  assert.equal((await phone.next()).statusCode, 180);
+  assert.equal(endpoint.pendingInvite.state, "ringing");
+
+  const empty = { ok: true, activity: 0, voiceCalls: [] };
+  const alerting = { ok: true, activity: 3, voiceCalls: [{ id: 2, direction: "outgoing", state: "alerting", isVoice: true }] };
+  assert.equal(await service.applySnapshot(empty), "outbound_wait");
+  assert.equal(await service.applySnapshot(alerting), "outbound_wait", "an alerting call resets the miss counter");
+  assert.equal(await service.applySnapshot(empty), "outbound_wait");
+  assert.equal(await service.applySnapshot(empty), "terminated");
+  const reply = await phone.next();
+  assert.equal(reply.statusCode, 480);
+  assert.equal(endpoint.pendingInvite, null);
+});
+
 test("service start binds both sockets and stop releases them", async () => {
   const callHandler = { snapshot: async () => ({ ok: false }) };
   const endpoint = new SipGatewayEndpoint({ users: { alice: "secret" }, host: "127.0.0.1", port: 0, callHandler });

@@ -281,6 +281,18 @@ class SipGatewayEndpoint {
     return null;
   }
 
+  // The module call ended before the phone answered our 180 Ringing. Send a
+  // final failure on the original INVITE and free the single-call slot.
+  abortPendingInvite(code = 480) {
+    const transaction = this.pendingInvite;
+    if (!transaction || !["trying", "ringing"].includes(transaction.state)) return false;
+    if (transaction.branch) this.inviteTransactions.delete(transaction.branch);
+    transaction.state = "ended";
+    this.pendingInvite = null;
+    this.send(buildSipResponse(transaction.message, code, { toTag: transaction.toTag, headers: { Allow: ALLOW } }), transaction.rinfo);
+    return true;
+  }
+
   hangupModuleFromSip() {
     if (typeof this.callHandler?.hangup !== "function") return;
     Promise.resolve().then(() => this.callHandler.hangup()).then((result) => {

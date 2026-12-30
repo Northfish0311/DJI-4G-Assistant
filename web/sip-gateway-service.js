@@ -15,6 +15,7 @@ class SipGatewayService {
     this.rtp = rtp;
     this.audio = audio;
     this.audioOn = false;
+    this.pendingMisses = 0;
     this.pollIntervalMs = pollIntervalMs;
     this.logger = logger;
     this.timer = null;
@@ -97,8 +98,20 @@ class SipGatewayService {
         this.ensureAudio(false);
         if (this.endpoint.endOutboundByModule()) return "bye";
       }
+      // Snapshot parsing and the AT dial result are asynchronous. Requiring two
+      // consecutive empty snapshots avoids terminating a call that has only just
+      // started dialing but has not appeared in CLCC yet.
+      if (pending.state === "ringing" && live.length === 0) {
+        this.pendingMisses += 1;
+        if (this.pendingMisses >= 2) {
+          this.pendingMisses = 0;
+          this.ensureAudio(false);
+          if (this.endpoint.abortPendingInvite(480)) return "terminated";
+        }
+      } else if (pending.state === "ringing") this.pendingMisses = 0;
       return "outbound_wait";
     }
+    this.pendingMisses = 0;
 
     const incoming = this.endpoint.phoneInvite;
     if (incoming) {

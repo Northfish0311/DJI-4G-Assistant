@@ -16,6 +16,7 @@ const REASONS = {
   404: "Not Found",
   405: "Method Not Allowed",
   408: "Request Timeout",
+  480: "Temporarily Unavailable",
   481: "Call/Transaction Does Not Exist",
   486: "Busy Here",
   487: "Request Terminated",
