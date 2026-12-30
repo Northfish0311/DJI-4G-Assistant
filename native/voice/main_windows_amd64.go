@@ -48,6 +48,9 @@ func run(mode string) error {
 	if mode == "--probe" {
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"inputs": inputs.names, "outputs": outputs.names})
 	}
+	if mode == "--sip-bridge" {
+		return runSipBridge(&inputs, &outputs)
+	}
 	if mode != "--bridge" && mode != "--check" {
 		return fmt.Errorf("unknown mode")
 	}
