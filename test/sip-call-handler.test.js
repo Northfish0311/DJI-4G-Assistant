@@ -62,8 +62,25 @@ test("SIP call handler maps unavailable status, rejected dialing and invalid num
   assert.deepEqual([(await thrown.handler.dial("10086")).ok, (await thrown.handler.dial("10086")).code], [false, "DIAL_FAILED"]);
 });
 
+test("snapshot, answer and hangup use the same AT queue and return actionable failures", async () => {
+  const { handler, events } = harness();
+  const snapshot = await handler.snapshot();
+  assert.equal(snapshot.ok, true);
+  assert.deepEqual(events[0].queue, { priority: 0, waitMs: 30000 });
+  assert.equal((await handler.answer()).ok, true);
+  assert.equal((await handler.hangup()).ok, true);
+  assert.deepEqual(events.filter((event) => event.commands).map((event) => event.commands[0]), ["AT+CLCC", "ATA", "ATH"]);
+
+  const rejected = harness({ dialAccepted: false });
+  assert.equal((await rejected.handler.answer()).code, "ANSWER_FAILED");
+  assert.equal((await rejected.handler.hangup()).code, "HANGUP_FAILED");
+});
+
 test("server exposes the call handler seam with the real dependencies", () => {
   const handler = sipCallHandler("COM3");
   assert.equal(typeof createAtSipCallHandler, "function");
   assert.equal(typeof handler.dial, "function");
+  assert.equal(typeof handler.snapshot, "function");
+  assert.equal(typeof handler.answer, "function");
+  assert.equal(typeof handler.hangup, "function");
 });

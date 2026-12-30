@@ -38,7 +38,30 @@ function createAtSipCallHandler({
     }
   }
 
-  return { dial };
+  async function snapshot() {
+    try {
+      const result = await enqueueSerial(() => runAtCommands(portName, ["AT+CLCC", "AT+CPAS"], 30000), { priority: 0, waitMs: 30000 });
+      return parseCallStatusResult(result);
+    } catch (error) {
+      return { ok: false, code: "UNAVAILABLE", error: error?.message || "The module call state could not be read.", calls: [], voiceCalls: [] };
+    }
+  }
+
+  async function callAction(name) {
+    const action = buildCallAction({ action: name, confirm: name.toUpperCase() });
+    if (!action) return { ok: false, code: "INVALID_ACTION" };
+    try {
+      return await enqueueSerial(async () => {
+        const result = await runAtCommands(portName, action.commands, 30000);
+        if (!atAccepted(result)) return { ok: false, code: name.toUpperCase() + "_FAILED", error: `The module did not accept the ${name} command.` };
+        return { ok: true };
+      }, { priority: 10, waitMs: 30000 });
+    } catch (error) {
+      return { ok: false, code: name.toUpperCase() + "_FAILED", error: error?.message || `The ${name} command failed.` };
+    }
+  }
+
+  return { dial, snapshot, answer: () => callAction("answer"), hangup: () => callAction("hangup") };
 }
 
 module.exports = { createAtSipCallHandler };
