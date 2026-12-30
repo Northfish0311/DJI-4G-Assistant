@@ -9,7 +9,7 @@
 
 适用于 Windows 64 位（x64）电脑。插上第一代大疆 4G 模块或兼容 USB LTE 模块，就能查看网络与注册状态、收发短信、管理多 EID 的 eSIM 套餐、接打电话、查流量、做诊断。不用装 Node.js，也不用手动填 COM 口。
 
-**[下载 Windows 安装版（推荐）](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.1.2/DJI-4G-Assistant-Windows-Setup-2.1.2-x64.exe)** · [Windows 免安装版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v2.1.2/DJI-4G-Assistant-Windows-Portable-2.1.2-x64.exe) · [所有发布版本](https://github.com/Northfish0311/DJI-4G-Assistant/releases)
+**[下载 Windows 安装版（推荐）](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v3.0.0/DJI-4G-Assistant-Windows-Setup-3.0.0-x64.exe)** · [Windows 免安装版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v3.0.0/DJI-4G-Assistant-Windows-Portable-3.0.0-x64.exe) · [所有发布版本](https://github.com/Northfish0311/DJI-4G-Assistant/releases)
 
 ![大疆 4G 助手 Windows 版概览：首屏显示上网出口、模块注册和当前卡](docs/images/overview.jpg)
 
@@ -49,9 +49,15 @@
 | 安卓手机/平板 | 无需安装，用浏览器即可。想用 App 扫码配对？Android 7.0 及以上可[下载 0.2.1 测试版 APK](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/android-remote-v0.2.1/DJI-4G-Remote-Android-0.2.1-test.apk)。[安卓安装和配对说明](docs/Android使用说明.md) |
 | iPhone/iPad | 推荐用 Safari。iOS/iPadOS 16 及以上可选用 [1.0.3 实验版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/tag/ios-remote-v1.0.3)，真机 IPA 须自行签名，无公开 TestFlight 邀请。[iOS 安装说明](docs/iOS安装说明.md) |
 
+## 手机远程（SIP 网关，3.0 实验）
+
+3.0 起，电话页有「手机远程（SIP 网关）」卡片。手机用 SIP 客户端（UDP、PCMU/8000，如 Linphone）通过同一可信局域网或 Tailscale 注册到这台 Windows 主机，即可用模块里的卡呼出/接听。功能默认关闭，可在电话页启用、保存或关闭，不需要手改环境变量。
+
+**还没用真实 VoLTE SIM 做双向通话验收**；当前模块 IMS 未就绪。不要将 SIP/RTP 端口映射到公网。设置、协议与边界见 [docs/REMOTE-VOICE-GATEWAY.md](docs/REMOTE-VOICE-GATEWAY.md)。
+
 ## 下载文件怎么选
 
-在 Releases 页面找 **Windows x64** 的 `.exe`。上方链接对应正式版 **2.1.2**。
+在 Releases 页面找 **Windows x64** 的 `.exe`。上方链接对应正式版 **3.0.0**。
 
 | 文件 | 用途 | 是否需要下载 |
 | --- | --- | --- |

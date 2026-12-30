@@ -1,8 +1,6 @@
-# 手机出门接打电话：Windows 远程语音网关方向（备选，已降级）
+# 手机出门接打电话：Windows 远程语音网关（3.0 实验）
 
-> **2026-12-30 方向更正：**用户已明确不要 Windows 主机，要的是模块只靠充电宝/充电头供电、手机 App 配对。当前优先方向见 [STANDALONE-MODULE-VOICE.md](STANDALONE-MODULE-VOICE.md)；本文的 Windows SIP/RTP 网关只保留为备选方案。
-
-状态：2026-12-30 草案，尚未开始实现。目标：让手机在外网时也能用插在 Windows 电脑上的大疆 4G 模块接打电话。
+状态：2026-12-30 已实现并随 **v3.0.0** 发布，默认关闭；在电话页的「手机远程（SIP 网关）」卡片启用。用户后决定先完善 Windows 桌面版；只插电的独立路线见 [STANDALONE-MODULE-VOICE.md](STANDALONE-MODULE-VOICE.md)。**真实 VoLTE 双向通话尚未验收**（当前模块 `ims 1,0`），详见下方进度。
 
 ## 两条路线的区别
 
