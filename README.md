@@ -9,7 +9,7 @@
 
 适用于 Windows 64 位（x64）电脑。插上第一代大疆 4G 模块或兼容 USB LTE 模块，就能查看网络与注册状态、收发短信、管理多 EID 的 eSIM 套餐、接打电话、查流量、做诊断。不用装 Node.js，也不用手动填 COM 口。
 
-**[下载 Windows 安装版（推荐）](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v3.0.1/DJI-4G-Assistant-Windows-Setup-3.0.1-x64.exe)** · [Windows 免安装版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v3.0.1/DJI-4G-Assistant-Windows-Portable-3.0.1-x64.exe) · [所有发布版本](https://github.com/Northfish0311/DJI-4G-Assistant/releases)
+**[下载 Windows 安装版（推荐）](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v3.0.2/DJI-4G-Assistant-Windows-Setup-3.0.2-x64.exe)** · [Windows 免安装版](https://github.com/Northfish0311/DJI-4G-Assistant/releases/download/v3.0.2/DJI-4G-Assistant-Windows-Portable-3.0.2-x64.exe) · [所有发布版本](https://github.com/Northfish0311/DJI-4G-Assistant/releases)
 
 ![大疆 4G 助手 Windows 版概览：首屏显示上网出口、模块注册和当前卡](docs/images/overview.jpg)
 
@@ -51,13 +51,13 @@
 
 ## 手机远程（SIP 网关，3.0 实验）
 
-3.0 起，电话页有「手机远程（SIP 网关）」卡片。手机用 SIP 客户端（UDP、PCMU/8000，如 Linphone）通过同一可信局域网或 Tailscale 注册到这台 Windows 主机，即可用模块里的卡呼出/接听。3.0.1 的电话设置/能力面板和远程网关卡片默认展开；点「一键开启（推荐）」会自动生成用户名和密码、选本机 IPv4/AT 串口并启动，再把手机 SIP 客户端要填的信息显示出来；随时可点「关闭远程网关」。也可以手动填表单保存，不需要手改环境变量。同一 3.0.1 的当前安装包把 SIP 网关设置从窄侧栏移到电话页主栏并改为两列字段，修复了标签、提示和按钮被挤得显示不全的问题；同时把窄侧栏里的「音频桥接 / QDC507 语音运行时 / Windows 声音」状态和麦克风/扬声器选择改为上下排列，避免状态和设备名被截断。
+3.0 起，电话页有「手机远程（SIP 网关）」卡片。手机用 SIP 客户端（UDP、PCMU/8000，如 Linphone）通过同一可信局域网或 Tailscale 注册到这台 Windows 主机，即可用模块里的卡呼出/接听。3.0.1 的电话设置/能力面板和远程网关卡片默认展开；点「一键开启（推荐）」会自动生成用户名和密码、选本机 IPv4/AT 串口并启动，再把手机 SIP 客户端要填的信息显示出来；随时可点「关闭远程网关」。也可以手动填表单保存，不需要手改环境变量。3.0.1 后期的重打包已把 SIP 网关设置从窄侧栏移到电话页主栏并改为两列字段，修复了标签、提示和按钮被挤得显示不全的问题；同时把窄侧栏里的「音频桥接 / QDC507 语音运行时 / Windows 声音」状态和麦克风/扬声器选择改为上下排列，避免状态和设备名被截断。3.0.2 加固了 SIP 对话与音频桥的生命周期（重试、超时、断流诊断），隔离流量账本的跨卡基线，并更新桌面主题、概览与拨号盘布局。
 
 **还没用真实 VoLTE SIM 做双向通话验收**；当前模块 IMS 未就绪。不要将 SIP/RTP 端口映射到公网。设置、协议与边界见 [docs/REMOTE-VOICE-GATEWAY.md](docs/REMOTE-VOICE-GATEWAY.md)。
 
 ## 下载文件怎么选
 
-在 Releases 页面找 **Windows x64** 的 `.exe`。上方链接对应正式版 **3.0.1**。
+在 Releases 页面找 **Windows x64** 的 `.exe`。上方链接对应正式版 **3.0.2**。
 
 | 文件 | 用途 | 是否需要下载 |
 | --- | --- | --- |
