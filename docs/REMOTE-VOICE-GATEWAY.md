@@ -67,7 +67,7 @@ Windows 本机（Electron 主进程里的 Node HTTP server）
 **截至 2026-12-30 晚的进度**
 
 - M1 已完成：`web/sip-message.js` + `web/sip-gateway.js`；SIP 解析/回复、Digest 鉴权、REGISTER、OPTIONS 和 UDP 回环测试（7 项）。
-- M2 进行中：已做 INVITE 鉴权 → 通过注入的 `callHandler.dial(number)` 方式外呼；回 `100 Trying`，接受后 `180 Ringing`，忙线/失败 `486/480`；重传按 Via branch 合并，同一呼叫只拨一次。**还没接真正的 AT 适配器，没有来电→手机 INVITE，也没有 200 OK/ACK/BYE 与超时回收。**
+- M2 进行中：已做 INVITE 鉴权 → `callHandler.dial(number)` 外呼；回 `100 Trying`，接受后 `180 Ringing`，忙线/失败 `486/480`；重传按 Via branch 合并，同一呼叫只拨一次。已接真实 AT 适配器：`web/sip-call-handler.js` + `server.sipCallHandler(portName)`，在同一串口临界区先 `AT+CLCC`/`AT+CPAS` 查空闲，再用现有 `buildCallAction` 生成 `ATD…;`；忙线→`BUSY`，状态不可用→`UNAVAILABLE`，命令失败→`DIAL_FAILED`（4 项注入测试）。**还没有来电→手机 INVITE，也没有 200 OK/ACK/BYE 与超时回收。**
 - M3 部分：`web/sip-media.js` 已有 G.711 PCMU 编解码、RTP 打包/解析、`RtpPcmuSender`、SDP 解析和 PCMU 应答 SDP；还没有 UDP 媒体端口和 Go/WASAPI 桥接。
 - M4 未开始。模块已插上（一代，ADB root 可用），但 `ims 1,0` 且 voice runtime 未加载，当前不能验收通话。详见 `STANDALONE-MODULE-VOICE.md`。
 
