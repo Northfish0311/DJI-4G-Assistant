@@ -8,6 +8,7 @@ const {
   parseDigestHeader, digestResponse, SipDigestAuth, sipUriUser,
 } = require("../web/sip-message");
 const { SipGatewayEndpoint } = require("../web/sip-gateway");
+const { parseSdp } = require("../web/sip-media");
 
 function registerRequest({ user = "alice", contact = "<sip:alice@127.0.0.1:60000>", expires = 120, authorization = "" } = {}) {
   const lines = [
@@ -131,6 +132,55 @@ test("authenticated INVITE dials once: 100 Trying, then 180 Ringing; busy and mi
   assert.equal((await udp.next()).statusCode, 486);
   assert.equal(gateway.pendingInvite, null);
   assert.deepEqual(dialed, ["10086", "10086"]);
+});
+
+test("after ringing, a 200 OK carries the PCMU answer, ACK activates the dialog and BYE hangs up the module", async (t) => {
+  let hangupCount = 0;
+  const gateway = new SipGatewayEndpoint({
+    users: { alice: "secret" }, host: "127.0.0.1", port: 0, advertiseHost: "192.0.2.10",
+    callHandler: { dial: async () => ({ ok: true }), hangup: async () => { hangupCount += 1; return { ok: true }; } },
+  });
+  await gateway.start();
+  t.after(() => gateway.stop());
+  const udp = udpClient(t, gateway);
+  await udp.ready;
+
+  udp.send(inviteRequest());
+  const challenged = await udp.next();
+  const digest = parseDigestHeader(sipHeader(challenged, "www-authenticate"));
+  const uri = "sip:10086@dji4g";
+  const response = digestResponse({ username: "alice", password: "secret", realm: "dji4g", nonce: digest.nonce, method: "INVITE", uri, nc: "00000001", cnonce: "media-cnonce" });
+  const authorization = `Digest username="alice", realm="dji4g", nonce="${digest.nonce}", uri="${uri}", response="${response}", algorithm=MD5, qop=auth, nc=00000001, cnonce="media-cnonce"`;
+  udp.send(inviteRequest({ authorization, branch: "z9hG4bK-invite-media" }));
+  assert.equal((await udp.next()).statusCode, 100);
+  assert.equal((await udp.next()).statusCode, 180);
+
+  assert.equal(gateway.acceptInvite({ address: "198.51.100.7", port: 41000 }), true);
+  const accepted = await udp.next();
+  assert.equal(accepted.statusCode, 200);
+  assert.equal(sipHeader(accepted, "content-type"), "application/sdp");
+  const sdp = parseSdp(accepted.body);
+  assert.deepEqual([sdp.address, sdp.port, sdp.pcmu], ["192.0.2.10", 41000, true]);
+  const to = sipHeader(accepted, "to"), from = sipHeader(accepted, "from");
+
+  const ack = [
+    "ACK sip:dji4g SIP/2.0", "Via: SIP/2.0/UDP 127.0.0.1:60001;branch=z9hG4bK-ack",
+    `From: ${from}`, `To: ${to}`, "Call-ID: invite-call-1", "CSeq: 1 ACK", "Content-Length: 0", "", "",
+  ].join("\r\n");
+  udp.send(ack);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(gateway.pendingInvite.state, "active");
+  assert.deepEqual(gateway.pendingInvite.media, { address: "198.51.100.7", port: 41000 });
+
+  const bye = [
+    "BYE sip:dji4g SIP/2.0", "Via: SIP/2.0/UDP 127.0.0.1:60001;branch=z9hG4bK-bye",
+    `From: ${from}`, `To: ${to}`, "Call-ID: invite-call-1", "CSeq: 2 BYE", "Content-Length: 0", "", "",
+  ].join("\r\n");
+  udp.send(bye);
+  assert.equal((await udp.next()).statusCode, 200);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(hangupCount, 1);
+  assert.equal(gateway.pendingInvite, null);
 });
 
 test("INVITE without a call handler is 503 and invalid destination numbers are 404", async (t) => {

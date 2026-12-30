@@ -67,7 +67,7 @@ Windows 本机（Electron 主进程里的 Node HTTP server）
 **截至 2026-12-30 晚的进度**
 
 - M1 已完成：`web/sip-message.js` + `web/sip-gateway.js`；SIP 解析/回复、Digest 鉴权、REGISTER、OPTIONS 和 UDP 回环测试（7 项）。
-- M2 进行中：已做 INVITE 鉴权 → `callHandler.dial(number)` 外呼；回 `100 Trying`，接受后 `180 Ringing`，忙线/失败 `486/480`；重传按 Via branch 合并，同一呼叫只拨一次。已接真实 AT 适配器：`web/sip-call-handler.js` + `server.sipCallHandler(portName)`，在同一串口临界区先 `AT+CLCC`/`AT+CPAS` 查空闲，再用现有 `buildCallAction` 生成 `ATD…;`；忙线→`BUSY`，状态不可用→`UNAVAILABLE`，命令失败→`DIAL_FAILED`（注入测试）。同一适配器还提供 `snapshot()`（`AT+CLCC`+`AT+CPAS`）、`answer()`（`ATA`）、`hangup()`（`ATH`）；5 项注入测试通过，并已用真实 COM3 模块只读跑通 snapshot（activity 0，唯一呼叫是 mode=1 数据呼叫，voiceCalls 0）。**还没有来电→手机 INVITE，也没有 200 OK/ACK/BYE 与超时回收。**
+- M2 进行中：已做 INVITE 鉴权 → `callHandler.dial(number)` 外呼；回 `100 Trying`，接受后 `180 Ringing`，忙线/失败 `486/480`；重传按 Via branch 合并，同一呼叫只拨一次。已接真实 AT 适配器：`web/sip-call-handler.js` + `server.sipCallHandler(portName)`，在同一串口临界区先 `AT+CLCC`/`AT+CPAS` 查空闲，再用现有 `buildCallAction` 生成 `ATD…;`；忙线→`BUSY`，状态不可用→`UNAVAILABLE`，命令失败→`DIAL_FAILED`（注入测试）。同一适配器还提供 `snapshot()`（`AT+CLCC`+`AT+CPAS`）、`answer()`（`ATA`）、`hangup()`（`ATH`）；5 项注入测试通过，并已用真实 COM3 模块只读跑通 snapshot（activity 0，唯一呼叫是 mode=1 数据呼叫，voiceCalls 0）。外呼的 200 OK（带 PCMU/8000 SDP）、ACK 激活、手机 BYE→200 并调用 `hangup()` 已做并有回环测试；但还没在真实来电/主机轮询里调用 `acceptInvite()`，**还没有来电→手机 INVITE、BYE 发起与超时回收**，也没把 SDP 的远端地址喂给 `SipRtpSession`。
 - M3 部分：`web/sip-media.js` 已有 G.711 PCMU 编解码、RTP 打包/解析、`RtpPcmuSender`、SDP 解析和 PCMU 应答 SDP。`web/sip-rtp.js` 的 `SipRtpSession` 已能绑定 UDP 端口、向 `setRemote()` 的地址发 20 ms PCMU 帧、收包解码并丢弃非 PCMU/错误长度包；两实例 loopback 交换测试通过。还没有接 Go/WASAPI，也还没把 SDP 里的地址/端口喂给它。
 - M4 未开始。模块已插上（一代，ADB root 可用），但 `ims 1,0` 且 voice runtime 未加载，当前不能验收通话。详见 `STANDALONE-MODULE-VOICE.md`。
 

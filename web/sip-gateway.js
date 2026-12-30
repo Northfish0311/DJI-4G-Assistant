@@ -8,6 +8,7 @@
 const dgram = require("node:dgram");
 const crypto = require("node:crypto");
 const { parseSipMessage, sipHeader, sipHeaders, sipUriUser, buildSipResponse, SipDigestAuth } = require("./sip-message");
+const { buildAudioAnswerSdp } = require("./sip-media");
 
 const ALLOW = "REGISTER, INVITE, OPTIONS";
 const DEFAULT_EXPIRES = 3600;
@@ -53,12 +54,13 @@ class SipRegistrar {
 }
 
 class SipGatewayEndpoint {
-  constructor({ users = {}, realm = "dji4g", host = "127.0.0.1", port = 0, now = Date.now, logger = null, callHandler = null } = {}) {
+  constructor({ users = {}, realm = "dji4g", host = "127.0.0.1", port = 0, now = Date.now, logger = null, callHandler = null, advertiseHost = "" } = {}) {
     this.auth = new SipDigestAuth({ users, realm, now });
     this.registrar = new SipRegistrar({ now });
     this.host = host;
     this.port = port;
     this.logger = logger;
+    this.advertiseHost = advertiseHost || host;
     this.socket = null;
     this.realm = realm;
     this.now = now;
@@ -91,7 +93,7 @@ class SipGatewayEndpoint {
     if (!this.callHandler || typeof this.callHandler.dial !== "function") return buildSipResponse(message, 503, { headers: { Allow: ALLOW } });
     if (this.pendingInvite) return buildSipResponse(message, 486, { headers: { Allow: ALLOW } });
     const toTag = crypto.randomBytes(8).toString("hex");
-    const transaction = { latest: "", message, rinfo, number, toTag, state: "trying" };
+    const transaction = { latest: "", message, rinfo, number, toTag, branch, state: "trying" };
     transaction.latest = buildSipResponse(message, 100);
     if (branch) this.inviteTransactions.set(branch, transaction);
     this.pendingInvite = transaction;
@@ -117,6 +119,46 @@ class SipGatewayEndpoint {
     return transaction.latest;
   }
 
+  // Called by the call-status loop once the outgoing module call becomes active.
+  // Sends the SDP answer (PCMU/8000) on the still-pending INVITE transaction.
+  acceptInvite({ address, port, localAddress = this.advertiseHost } = {}) {
+    const transaction = this.pendingInvite;
+    if (!transaction || transaction.state !== "ringing") return false;
+    if (!address || !Number.isInteger(port) || port < 1 || port > 65535) return false;
+    const mediaHost = localAddress || this.host;
+    transaction.media = { address, port };
+    transaction.state = "accepted";
+    transaction.latest = buildSipResponse(transaction.message, 200, {
+      toTag: transaction.toTag,
+      headers: { "Content-Type": "application/sdp", Contact: `<sip:gateway@${mediaHost}:${this.port}>` },
+      body: buildAudioAnswerSdp({ address: mediaHost, port, sessionId: crypto.randomBytes(4).readUInt32BE(0) }),
+    });
+    this.send(transaction.latest, transaction.rinfo);
+    return true;
+  }
+
+  handleAck(message) {
+    const transaction = this.pendingInvite;
+    if (transaction && sipHeader(message, "call-id") === sipHeader(transaction.message, "call-id")) transaction.state = "active";
+    return null;
+  }
+
+  handleBye(message) {
+    const transaction = this.pendingInvite;
+    if (!transaction || sipHeader(message, "call-id") !== sipHeader(transaction.message, "call-id")) {
+      return buildSipResponse(message, 481, { headers: { Allow: ALLOW } });
+    }
+    if (transaction.branch) this.inviteTransactions.delete(transaction.branch);
+    transaction.state = "ended";
+    this.pendingInvite = null;
+    if (typeof this.callHandler?.hangup === "function") {
+      Promise.resolve().then(() => this.callHandler.hangup()).then((result) => {
+        if (result && result.ok === false) this.logger?.error?.("SIP BYE hangup failed: " + (result.error || result.code || "unknown"));
+      }).catch((error) => this.logger?.error?.("SIP BYE hangup failed: " + error.message));
+    }
+    return buildSipResponse(message, 200);
+  }
+
   // A request is a Buffer/string; rinfo is the dgram remote address object.
   // Returns the response text, or null when the datagram must be ignored.
   handle(input, rinfo = { address: "127.0.0.1", port: 0 }) {
@@ -126,7 +168,8 @@ class SipGatewayEndpoint {
       return buildSipResponse(message, 200, { headers: { Allow: ALLOW, Accept: "application/sdp" } });
     }
     if (message.method === "INVITE") return this.handleInvite(message, rinfo);
-    if (message.method === "ACK") return null; // ACK for 2xx is sent separately in M3.
+    if (message.method === "ACK") return this.handleAck(message);
+    if (message.method === "BYE") return this.handleBye(message);
     if (message.method !== "REGISTER") {
       return buildSipResponse(message, 405, { headers: { Allow: ALLOW } });
     }
