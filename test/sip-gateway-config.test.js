@@ -2,7 +2,18 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { validateSipGatewayConfig } = require("../web/server");
+
+test("the Calls page ships an editable gateway settings form and loads its script after api.js", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../web/public/index.html"), "utf8");
+  for (const id of ["sipGatewayForm", "sipGatewayEnabled", "sipGatewayUser", "sipGatewayPassword", "sipGatewayHost", "sipGatewayPort", "sipGatewayAdvertiseHost", "sipGatewayCom", "sipGatewayRtpPort", "sipGatewayAudio", "sipGatewaySaveBtn"]) {
+    assert.match(html, new RegExp(`id="${id}"`), id);
+  }
+  assert.ok(html.indexOf('<script src="/api.js">') < html.indexOf('<script src="/remote-sip.js">'));
+  assert.match(fs.readFileSync(path.join(__dirname, "../web/public/remote-sip.js"), "utf8"), /sip-gateway-config/);
+});
 
 function valid(overrides = {}) {
   return {

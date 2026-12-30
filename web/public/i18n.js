@@ -312,3 +312,21 @@ Object.assign(copy.zh, {
   remoteSipNotEnabledHint: "设置 ALLOW_SIP_GATEWAY=1 和 SIP_GATEWAY_* 环境变量后再启动，详见 docs/REMOTE-VOICE-GATEWAY.md。",
   remoteSipConfigHint: "请补全缺失的配置并重启。", remoteSipStatusFailed: "读取 SIP 网关状态失败。", remoteSipIdle: "空闲", remoteSipSignalingOnly: "仅信令（未启用音频）",
 });
+Object.assign(copy.en, {
+  remoteSipNotEnabledHint: "Enable it below and save, or set ALLOW_SIP_GATEWAY=1 and SIP_GATEWAY_* before starting. See docs/REMOTE-VOICE-GATEWAY.md.",
+  remoteSipEnabledLabel: "Enable SIP gateway", remoteSipUser: "SIP username", remoteSipPassword: "SIP password (6+ characters)",
+  remoteSipPasswordKeep: "Leave blank to keep the saved password for the same user.",
+  remoteSipHost: "Listen address (IPv4)", remoteSipPort: "SIP port", remoteSipAdvertise: "Address to advertise to the phone (optional)",
+  remoteSipCom: "AT serial port", remoteSipRtpPort: "RTP port (0 = automatic)", remoteSipAudio: "Use module call audio",
+  remoteSipFormHint: "Saving stops and restarts the gateway. The password is kept only in this computer's app data folder.",
+  remoteSipSave: "Save & apply", remoteSipSaving: "Applying...", remoteSipSaved: "Saved. The gateway settings were applied.", remoteSipSaveFailed: "Could not apply the SIP gateway settings.",
+});
+Object.assign(copy.zh, {
+  remoteSipNotEnabledHint: "在下方启用并保存，或在启动前设置 ALLOW_SIP_GATEWAY=1 和 SIP_GATEWAY_*；详见 docs/REMOTE-VOICE-GATEWAY.md。",
+  remoteSipEnabledLabel: "启用 SIP 网关", remoteSipUser: "SIP 用户名", remoteSipPassword: "SIP 密码（至少 6 位）",
+  remoteSipPasswordKeep: "留空则沿用同一用户已保存的密码。",
+  remoteSipHost: "监听地址（IPv4）", remoteSipPort: "SIP 端口", remoteSipAdvertise: "向手机公布的地址（可选）",
+  remoteSipCom: "AT 串口", remoteSipRtpPort: "RTP 端口（0 = 自动）", remoteSipAudio: "使用模块通话音频",
+  remoteSipFormHint: "保存会立即停止并重启网关。密码只保存在这台电脑的应用数据目录。",
+  remoteSipSave: "保存并应用", remoteSipSaving: "正在应用…", remoteSipSaved: "已保存，SIP 网关设置已应用。", remoteSipSaveFailed: "无法应用 SIP 网关设置。",
+});

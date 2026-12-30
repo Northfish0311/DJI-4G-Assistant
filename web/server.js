@@ -2603,6 +2603,12 @@ async function stopSipGatewayRuntime() {
 
 async function apiRouteSipGatewayConfig(req, res, url) {
   const body = await readJsonBody(req);
+  // The form never echoes the password. An empty password keeps the saved one
+  // only when the username is unchanged.
+  if (body.enabled === true && (body.password === undefined || body.password === "") &&
+      typeof body.user === "string" && body.user.trim() === process.env.SIP_GATEWAY_USER && process.env.SIP_GATEWAY_PASSWORD) {
+    body.password = process.env.SIP_GATEWAY_PASSWORD;
+  }
   const checked = validateSipGatewayConfig(body);
   if (!checked.ok) { sendJson(res, 400, { ok: false, error: checked.error }); return; }
   const config = checked.config;

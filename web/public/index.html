@@ -547,6 +547,20 @@
                   <div><span data-i18n="remoteSipCall">SIP call state</span><strong id="sipGatewayCallState">--</strong></div>
                 </div>
                 <p id="sipGatewayMessage" class="panel-subtitle" role="status" aria-live="polite"></p>
+                <form id="sipGatewayForm" class="sip-gateway-form" autocomplete="off">
+                  <label class="sip-gateway-check"><input type="checkbox" id="sipGatewayEnabled"> <span data-i18n="remoteSipEnabledLabel">Enable SIP gateway</span></label>
+                  <div class="field-row"><label for="sipGatewayUser" data-i18n="remoteSipUser">SIP username</label><input id="sipGatewayUser" maxlength="64" autocomplete="off" spellcheck="false"></div>
+                  <div class="field-row"><label for="sipGatewayPassword" data-i18n="remoteSipPassword">SIP password (6+ characters)</label><input id="sipGatewayPassword" type="password" maxlength="128" autocomplete="new-password" data-i18n-placeholder="remoteSipPasswordKeep" placeholder="Leave blank to keep the saved password for the same user."></div>
+                  <div class="field-row"><label for="sipGatewayHost" data-i18n="remoteSipHost">Listen address (IPv4)</label><input id="sipGatewayHost" value="127.0.0.1" spellcheck="false"></div>
+                  <div class="field-row"><label for="sipGatewayPort" data-i18n="remoteSipPort">SIP port</label><input id="sipGatewayPort" value="5060" inputmode="numeric"></div>
+                  <div class="field-row"><label for="sipGatewayAdvertiseHost" data-i18n="remoteSipAdvertise">Address to advertise to the phone (optional)</label><input id="sipGatewayAdvertiseHost" spellcheck="false"></div>
+                  <div class="field-row"><label for="sipGatewayCom" data-i18n="remoteSipCom">AT serial port</label><input id="sipGatewayCom" placeholder="COM3" spellcheck="false"></div>
+                  <div class="field-row"><label for="sipGatewayRtpPort" data-i18n="remoteSipRtpPort">RTP port (0 = automatic)</label><input id="sipGatewayRtpPort" value="0" inputmode="numeric"></div>
+                  <label class="sip-gateway-check"><input type="checkbox" id="sipGatewayAudio" checked> <span data-i18n="remoteSipAudio">Use module call audio</span></label>
+                  <p class="panel-subtitle" data-i18n="remoteSipFormHint">Saving stops and restarts the gateway. The password is kept only in this computer's app data folder.</p>
+                  <button id="sipGatewaySaveBtn" type="submit" data-i18n="remoteSipSave">Save &amp; apply</button>
+                  <p id="sipGatewayFormMessage" class="panel-subtitle" role="status" aria-live="polite"></p>
+                </form>
               </details>
             </aside>
           </div>
