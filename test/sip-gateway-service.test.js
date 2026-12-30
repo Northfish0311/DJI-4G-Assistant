@@ -30,6 +30,11 @@ function udpClient(t) {
   };
 }
 
+function fakeAudio() {
+  const calls = [];
+  return { calls, start: async () => { calls.push("start"); return true; }, stop: async () => { calls.push("stop"); return true; } };
+}
+
 function signedInvite(port, challengeNonce) {
   const uri = "sip:10086@dji4g";
   const response = digestResponse({ username: "alice", password: "secret", realm: "dji4g", nonce: challengeNonce, method: "INVITE", uri, nc: "00000001", cnonce: "service-cnonce" });
@@ -59,7 +64,8 @@ test("service turns an incoming module call into a phone INVITE and feeds the an
   const callHandler = { answer: async () => { answers += 1; return { ok: true }; }, snapshot: async () => ({ ok: false }) };
   const endpoint = new SipGatewayEndpoint({ users: { alice: "secret" }, host: "127.0.0.1", port: 0, advertiseHost: "192.0.2.10", callHandler });
   const rtp = new SipRtpSession({ host: "127.0.0.1" });
-  const service = new SipGatewayService({ endpoint, callHandler, rtp });
+  const audio = fakeAudio();
+  const service = new SipGatewayService({ endpoint, callHandler, rtp, audio });
   await endpoint.start();
   await rtp.start();
   t.after(() => Promise.all([rtp.stop(), endpoint.stop()]));
@@ -86,8 +92,10 @@ test("service turns an incoming module call into a phone INVITE and feeds the an
 
   assert.equal(await service.applySnapshot({ ...ringingSnapshot, activity: 4, voiceCalls: [{ ...ringingSnapshot.voiceCalls[0], state: "active" }] }), "incoming_wait");
   assert.deepEqual(rtp.remote, { address: "127.0.0.1", port: 42000 });
+  assert.deepEqual(audio.calls, ["start"]);
 
   assert.equal(await service.applySnapshot({ ok: true, activity: 0, voiceCalls: [] }), "bye");
+  assert.deepEqual(audio.calls, ["start", "stop"]);
   const bye = await phone.next();
   assert.equal(bye.method, "BYE");
   assert.equal(sipHeader(bye, "cseq"), "2 BYE");
@@ -103,7 +111,8 @@ test("service accepts a ringing phone INVITE only once the module call is active
   const callHandler = { dial: async () => { dialed += 1; return { ok: true }; }, snapshot: async () => ({ ok: false }) };
   const endpoint = new SipGatewayEndpoint({ users: { alice: "secret" }, host: "127.0.0.1", port: 0, advertiseHost: "192.0.2.10", callHandler });
   const rtp = new SipRtpSession({ host: "127.0.0.1" });
-  const service = new SipGatewayService({ endpoint, callHandler, rtp });
+  const audio = fakeAudio();
+  const service = new SipGatewayService({ endpoint, callHandler, rtp, audio });
   await endpoint.start();
   await rtp.start();
   t.after(() => Promise.all([rtp.stop(), endpoint.stop()]));
@@ -127,9 +136,11 @@ test("service accepts a ringing phone INVITE only once the module call is active
   const answer = parseSdp(accepted.body);
   assert.deepEqual([answer.address, answer.port], ["192.0.2.10", rtp.address().port]);
   assert.deepEqual(rtp.remote, { address: "198.51.100.7", port: 41000 });
+  assert.deepEqual(audio.calls, ["start"], "audio starts when the phone INVITE is accepted");
   assert.equal(await service.applySnapshot(active), "outbound_wait");
 
   assert.equal(await service.applySnapshot({ ok: true, activity: 0, voiceCalls: [] }), "bye");
+  assert.deepEqual(audio.calls, ["start", "stop"]);
   const bye = await phone.next();
   assert.equal(bye.method, "BYE");
   assert.equal(sipHeader(bye, "cseq"), "2 BYE");

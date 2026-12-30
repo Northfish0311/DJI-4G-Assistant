@@ -6,13 +6,15 @@
 // addresses and call signaling.
 
 class SipGatewayService {
-  constructor({ endpoint, callHandler, rtp, pollIntervalMs = 1000, logger = null } = {}) {
+  constructor({ endpoint, callHandler, rtp, audio = null, pollIntervalMs = 1000, logger = null } = {}) {
     if (!endpoint) throw new TypeError("endpoint is required");
     if (!rtp) throw new TypeError("rtp is required");
     this.endpoint = endpoint;
     this.callHandler = callHandler || endpoint.callHandler;
     if (!this.callHandler || typeof this.callHandler.snapshot !== "function") throw new TypeError("callHandler.snapshot is required");
     this.rtp = rtp;
+    this.audio = audio;
+    this.audioOn = false;
     this.pollIntervalMs = pollIntervalMs;
     this.logger = logger;
     this.timer = null;
@@ -66,6 +68,17 @@ class SipGatewayService {
     return true;
   }
 
+  // Started only once signaling has an established media pair. The controller
+  // is idempotent and serialized; a failed start is retried on the next poll.
+  ensureAudio(wanted) {
+    if (!this.audio || wanted === this.audioOn) return;
+    this.audioOn = wanted;
+    Promise.resolve(wanted ? this.audio.start() : this.audio.stop()).catch((error) => {
+      if (wanted && this.audioOn) this.audioOn = false;
+      this.logger?.error?.("SIP call audio " + (wanted ? "start" : "stop") + " failed: " + error.message);
+    });
+  }
+
   // Returns a short action label, mostly for tests and the gateway log later.
   async applySnapshot(snapshot) {
     if (!snapshot?.ok) return "unavailable";
@@ -76,21 +89,30 @@ class SipGatewayService {
       if (pending.state === "ringing" && live.some((call) => call.state === "active")) {
         if (!pending.remoteMedia) return "outbound_no_remote_media";
         this.useRemote(pending.remoteMedia);
-        if (this.endpoint.acceptInvite({ localPort: this.rtp.address()?.port })) return "accept";
+        if (this.endpoint.acceptInvite({ localPort: this.rtp.address()?.port })) { this.ensureAudio(true); return "accept"; }
       }
-      if (["accepted", "active"].includes(pending.state) && live.length === 0 && this.endpoint.endOutboundByModule()) return "bye";
+      const established = ["accepted", "active"].includes(pending.state);
+      if (established && live.length) this.ensureAudio(true);
+      if (established && live.length === 0) {
+        this.ensureAudio(false);
+        if (this.endpoint.endOutboundByModule()) return "bye";
+      }
       return "outbound_wait";
     }
 
     const incoming = this.endpoint.phoneInvite;
     if (incoming) {
       if (incoming.remoteMedia) this.useRemote(incoming.remoteMedia);
-      if (incoming.state === "active" && live.length === 0 && this.endpoint.endIncomingByModule()) return "bye";
+      if (incoming.state === "active" && incoming.remoteMedia && live.some((call) => call.state === "active")) this.ensureAudio(true);
+      if (incoming.state === "active" && live.length === 0) {
+        this.ensureAudio(false);
+        if (this.endpoint.endIncomingByModule()) return "bye";
+      }
       return "incoming_wait";
     }
 
     const ring = live.find((call) => call.state === "incoming");
-    if (!ring) { this.incomingKey = ""; this.remoteKey = ""; return "idle"; }
+    if (!ring) { this.ensureAudio(false); this.incomingKey = ""; this.remoteKey = ""; return "idle"; }
     const key = `${ring.id}:${ring.direction}:${ring.number || ""}`;
     if (key === this.incomingKey) return "incoming_seen";
     const localPort = this.rtp.address()?.port;

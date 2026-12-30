@@ -4,9 +4,12 @@
 // Go sends/receives "PCM <base64>" lines; RTP stays in Node.
 
 const path = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, execFile } = require("node:child_process");
+const { promisify } = require("node:util");
 const { createInterface } = require("node:readline");
 
+const execFileAsync = promisify(execFile);
+const DEFAULT_VOICE_BRIDGE = path.join(__dirname, "..", "tools", "voice", "VoiceBridge.exe");
 const PCM_FRAME_SAMPLES = 160;
 const PCM_FRAME_BYTES = PCM_FRAME_SAMPLES * 2;
 
@@ -33,8 +36,13 @@ function moduleAudioSelection(probe) {
   return { ModemIn: input, ModemOut: output };
 }
 
+async function probeSipAudio(executable = DEFAULT_VOICE_BRIDGE) {
+  const { stdout } = await execFileAsync(executable, ["--probe"], { windowsHide: true, timeout: 5000, maxBuffer: 65536 });
+  return JSON.parse(String(stdout));
+}
+
 class SipAudioBridge {
-  constructor({ selection, rtp, executable = path.join(__dirname, "..", "tools", "voice", "VoiceBridge.exe"), spawnProcess = spawn, logger = null, timeoutMs = 5000 } = {}) {
+  constructor({ selection, rtp, executable = DEFAULT_VOICE_BRIDGE, spawnProcess = spawn, logger = null, timeoutMs = 5000 } = {}) {
     if (!selection || !selection.ModemIn || !selection.ModemOut) throw new TypeError("a ModemIn/ModemOut device selection is required");
     if (!rtp || typeof rtp.sendPcm !== "function") throw new TypeError("an RTP session is required");
     this.selection = { ModemIn: selection.ModemIn, ModemOut: selection.ModemOut };
@@ -123,4 +131,4 @@ class SipAudioBridge {
   }
 }
 
-module.exports = { SipAudioBridge, encodePcmLine, decodePcmLine, moduleAudioSelection, PCM_FRAME_SAMPLES };
+module.exports = { SipAudioBridge, encodePcmLine, decodePcmLine, moduleAudioSelection, probeSipAudio, DEFAULT_VOICE_BRIDGE, PCM_FRAME_SAMPLES };

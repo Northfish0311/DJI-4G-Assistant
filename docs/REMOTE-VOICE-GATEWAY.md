@@ -68,8 +68,8 @@ Windows 本机（Electron 主进程里的 Node HTTP server）
 
 - M1 已完成：`web/sip-message.js` + `web/sip-gateway.js`；SIP 解析/回复、Digest 鉴权、REGISTER、OPTIONS 和 UDP 回环测试（7 项）。
 - M2 进行中：已做 INVITE 鉴权 → `callHandler.dial(number)` 外呼；回 `100 Trying`，接受后 `180 Ringing`，忙线/失败 `486/480`；重传按 Via branch 合并，同一呼叫只拨一次。已接真实 AT 适配器：`web/sip-call-handler.js` + `server.sipCallHandler(portName)`，在同一串口临界区先 `AT+CLCC`/`AT+CPAS` 查空闲，再用现有 `buildCallAction` 生成 `ATD…;`；忙线→`BUSY`，状态不可用→`UNAVAILABLE`，命令失败→`DIAL_FAILED`（注入测试）。同一适配器还提供 `snapshot()`（`AT+CLCC`+`AT+CPAS`）、`answer()`（`ATA`）、`hangup()`（`ATH`）；5 项注入测试通过，并已用真实 COM3 模块只读跑通 snapshot（activity 0，唯一呼叫是 mode=1 数据呼叫，voiceCalls 0）。外呼的 200 OK（带 PCMU/8000 SDP）、ACK 激活、手机 BYE→200 并调用 `hangup()` 已做并有回环测试。来电侧已做 `inviteRegistered()`：向最近注册手机发 INVITE（PCMU offer），处理 100/180/200，收到 200 后回 ACK 并调用 `answer()`，保存 `phoneInvite.remoteMedia`。已有 `web/sip-gateway-service.js`（`SipGatewayService`）按轮询 snapshot 驱动：来电→`inviteRegistered()`，外呼 ringing+active→`acceptInvite(localPort)`，并 `rtp.setRemote()`；`acceptInvite` 现在区分本地 RTP 端口（进 answer SDP）和手机 offer 的远端地址。3 项服务回环测试通过。已做模块挂断时网关主动发 BYE（外呼→手机、来电→手机两个方向，收到 200 后清会话）以及手机 BYE 结束来电→执行 `hangup()`。已接服务器启动入口：`ALLOW_SIP_GATEWAY=1` 加环境变量时，`startServer()` 会创建 SIP/RTP/轮询服务；已用真实 COM3 做 smoke：服务运行、SIP OPTIONS 回 200、服务器 close 后停止。**还没有 UI/设置页；没有 CANCEL/拒绝和超时回收；也还没接 Go/WASAPI 音频。**
-- M3 部分：`web/sip-media.js` 已有 G.711 PCMU 编解码、RTP 打包/解析、`RtpPcmuSender`、SDP 解析和 PCMU 应答 SDP。`web/sip-rtp.js` 的 `SipRtpSession` 已能绑定 UDP 端口、向 `setRemote()` 的地址发 20 ms PCMU 帧、收包解码并丢弃非 PCMU/错误长度包；两实例 loopback 交换测试通过。服务已通过 `useRemote()` 把 SDP 远端喂给 `SipRtpSession`。Go/WASAPI 新增 `--sip-bridge` 模式（只开模块声卡，经 stdin/stdout 传 `PCM <base64>`，每帧 160 样本）；`web/sip-audio-bridge.js` 负责 spawn 并把 PCM 双向接到 `SipRtpSession`。Go 测试和 fake-child 测试通过；真实声卡 smoke 也能在约 580ms 后 READY，1.5 秒收到 75 帧。**还没在服务 active 时自动启动它，也没接 `voiceRuntime.startRoute()`，所以还不是通话语音验收。**
-- M4 未开始。模块已插上（一代，ADB root 可用），但 `ims 1,0` 且 voice runtime 未加载，当前不能验收通话。详见 `STANDALONE-MODULE-VOICE.md`。
+- M3 部分：`web/sip-media.js` 已有 G.711 PCMU 编解码、RTP 打包/解析、`RtpPcmuSender`、SDP 解析和 PCMU 应答 SDP。`web/sip-rtp.js` 的 `SipRtpSession` 已能绑定 UDP 端口、向 `setRemote()` 的地址发 20 ms PCMU 帧、收包解码并丢弃非 PCMU/错误长度包；两实例 loopback 交换测试通过。服务已通过 `useRemote()` 把 SDP 远端喂给 `SipRtpSession`。Go/WASAPI 新增 `--sip-bridge` 模式（只开模块声卡，经 stdin/stdout 传 `PCM <base64>`，每帧 160 样本）；`web/sip-audio-bridge.js` 负责 spawn 并把 PCM 双向接到 `SipRtpSession`。Go 测试和 fake-child 测试通过；真实声卡 smoke 也能在约 580ms 后 READY，1.5 秒收到 75 帧。已接 `SipCallAudioController`：服务在通话建立后自动 `voiceRuntime.startRoute()` → `SipAudioBridge.start()`，结束时按相反顺序 stop；桥启动失败会回滚路由并允许下一次重试。`startSipGatewayIfConfigured()` 用 `VoiceBridge --probe` 自动选 AC Interface 模块端点。**真实通话语音还没验收（当前 IMS 未启用）。**
+- M4 进行中、未验收：音频链路代码已接好（voice route → WASAPI bridge → RTP），并加 `SIP_GATEWAY_AUDIO=0` 可只跑信令。模块已插上（一代，ADB root 可用），但 `ims 1,0` 且 voice runtime 未加载，当前不能验收通话。详见 `STANDALONE-MODULE-VOICE.md`。
 
 ### 当前启动方式（环境变量 MVP，还没有 UI）
 
@@ -77,6 +77,7 @@ Windows 本机（Electron 主进程里的 Node HTTP server）
 
 - `ALLOW_SIP_GATEWAY=1`（默认关闭；不设则不启动）
 - `ALLOW_CALL_ACTIONS=1`（desktop main.js 已自动设置）
+- `ALLOW_VOICE_RUNTIME=1`（desktop main.js 已自动设置；用于模块声音路由）。只想跑信令、不接声音时设 `SIP_GATEWAY_AUDIO=0`
 - `SIP_GATEWAY_COM=COM3`（或先用页面 Find AT 填 detectedAtPort）
 - `SIP_GATEWAY_USER`、`SIP_GATEWAY_PASSWORD`（必填，独立于控制台 token）
 - 可选：`SIP_GATEWAY_REALM`（dji4g）、`SIP_GATEWAY_HOST`（默认 127.0.0.1）、`SIP_GATEWAY_PORT`（默认 5060）、`SIP_GATEWAY_ADVERTISE_HOST`（通配监听时必须，写手机能到的 IP）、`SIP_GATEWAY_RTP_HOST`、`SIP_GATEWAY_RTP_PORT`（默认 0，临时端口）、`SIP_GATEWAY_POLL_MS`（250–10000，默认 1000）

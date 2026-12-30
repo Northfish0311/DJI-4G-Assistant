@@ -18,6 +18,8 @@ const { createAtSipCallHandler } = require("./sip-call-handler");
 const { SipGatewayEndpoint } = require("./sip-gateway");
 const { SipGatewayService } = require("./sip-gateway-service");
 const { SipRtpSession } = require("./sip-rtp");
+const { SipAudioBridge, moduleAudioSelection, probeSipAudio } = require("./sip-audio-bridge");
+const { SipCallAudioController } = require("./sip-call-audio");
 // The page is served by this server, so a mismatch only happens with a stale cached
 // page or an older companion app; both are worth naming instead of debugging blind.
 const APP_VERSION = (() => {
@@ -2717,8 +2719,10 @@ function sipGatewaySettings() {
   if (!Number.isFinite(pollMs) || pollMs < 250 || pollMs > 10000) return { error: "SIP_GATEWAY_POLL_MS must be 250-10000." };
   if (["0.0.0.0", "::"].includes(listenHost) && !process.env.SIP_GATEWAY_ADVERTISE_HOST) return { error: "SIP_GATEWAY_ADVERTISE_HOST is required when binding a wildcard address." };
   if (process.env.ALLOW_CALL_ACTIONS !== "1") return { error: "ALLOW_CALL_ACTIONS=1 is also required for the gateway's AT call controls." };
+  const audioEnabled = process.env.SIP_GATEWAY_AUDIO !== "0";
+  if (audioEnabled && process.env.ALLOW_VOICE_RUNTIME !== "1") return { error: "ALLOW_VOICE_RUNTIME=1 is required for call audio (or set SIP_GATEWAY_AUDIO=0 for signaling only)." };
   return {
-    listenHost, port, advertiseHost, rtpPort, pollMs, atPort, user, password,
+    listenHost, port, advertiseHost, rtpPort, pollMs, atPort, user, password, audioEnabled,
     realm: process.env.SIP_GATEWAY_REALM || "dji4g",
     rtpHost: process.env.SIP_GATEWAY_RTP_HOST || (listenHost === "0.0.0.0" ? "0.0.0.0" : listenHost),
   };
@@ -2738,7 +2742,20 @@ async function startSipGatewayIfConfigured() {
     callHandler, logger: console,
   });
   const rtp = new SipRtpSession({ host: settings.rtpHost, port: settings.rtpPort });
-  const service = new SipGatewayService({ endpoint, callHandler, rtp, pollIntervalMs: settings.pollMs, logger: console });
+  let audio = null;
+  if (settings.audioEnabled) {
+    try {
+      const selection = moduleAudioSelection(await probeSipAudio());
+      if (!selection) throw new Error("VoiceBridge --probe did not list a module AC Interface input and output.");
+      const bridge = new SipAudioBridge({ selection, rtp, logger: console });
+      audio = new SipCallAudioController({ voiceRuntime, bridge, logger: console });
+    } catch (error) {
+      console.error("SIP_GATEWAY_AUDIO " + error.message);
+      await rtp.stop();
+      return null;
+    }
+  }
+  const service = new SipGatewayService({ endpoint, callHandler, rtp, audio, pollIntervalMs: settings.pollMs, logger: console });
   await service.start();
   sipGatewayRuntime = service;
   console.log(`SIP gateway listening on ${settings.listenHost}:${endpoint.address().port}; RTP ${rtp.address().port}; AT ${settings.atPort}`);
