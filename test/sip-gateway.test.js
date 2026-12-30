@@ -33,7 +33,8 @@ function digestAuthHeader(auth, method, uri, { username = "alice", password = "s
   return `Digest username="${username}", realm="${auth.realm}", nonce="${challenge.nonce}", uri="${uri}", response="${response}", algorithm=MD5, qop=auth, nc=${nc}, cnonce="${cnonce}"`;
 }
 
-function inviteRequest({ number = "10086", authorization = "", branch = "z9hG4bK-invite-1", callId = "invite-call-1", cseq = 1 } = {}) {
+function inviteRequest({ number = "10086", authorization = "", branch = "z9hG4bK-invite-1", callId = "invite-call-1", cseq = 1, offerAddress = "198.51.100.7", offerPort = 41000 } = {}) {
+  const body = buildAudioAnswerSdp({ address: offerAddress, port: offerPort });
   const lines = [
     `INVITE sip:${number}@dji4g SIP/2.0`,
     `Via: SIP/2.0/UDP 127.0.0.1:60001;branch=${branch}`,
@@ -44,10 +45,10 @@ function inviteRequest({ number = "10086", authorization = "", branch = "z9hG4bK
     `CSeq: ${cseq} INVITE`,
     "Contact: <sip:alice@127.0.0.1:60001>",
     "Content-Type: application/sdp",
-    "Content-Length: 4",
+    `Content-Length: ${Buffer.byteLength(body)}`,
   ];
   if (authorization) lines.push("Authorization: " + authorization);
-  lines.push("", "v=0");
+  lines.push("", body);
   return lines.join("\r\n");
 }
 
@@ -156,12 +157,13 @@ test("after ringing, a 200 OK carries the PCMU answer, ACK activates the dialog 
   assert.equal((await udp.next()).statusCode, 100);
   assert.equal((await udp.next()).statusCode, 180);
 
-  assert.equal(gateway.acceptInvite({ address: "198.51.100.7", port: 41000 }), true);
+  assert.deepEqual(gateway.pendingInvite.remoteMedia, { address: "198.51.100.7", port: 41000 });
+  assert.equal(gateway.acceptInvite({ localPort: 41234 }), true);
   const accepted = await udp.next();
   assert.equal(accepted.statusCode, 200);
   assert.equal(sipHeader(accepted, "content-type"), "application/sdp");
   const sdp = parseSdp(accepted.body);
-  assert.deepEqual([sdp.address, sdp.port, sdp.pcmu], ["192.0.2.10", 41000, true]);
+  assert.deepEqual([sdp.address, sdp.port, sdp.pcmu], ["192.0.2.10", 41234, true], "answer advertises the local RTP port, not the offer's port");
   const to = sipHeader(accepted, "to"), from = sipHeader(accepted, "from");
 
   const ack = [
@@ -171,7 +173,8 @@ test("after ringing, a 200 OK carries the PCMU answer, ACK activates the dialog 
   udp.send(ack);
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(gateway.pendingInvite.state, "active");
-  assert.deepEqual(gateway.pendingInvite.media, { address: "198.51.100.7", port: 41000 });
+  assert.deepEqual(gateway.pendingInvite.remoteMedia, { address: "198.51.100.7", port: 41000 });
+  assert.deepEqual(gateway.pendingInvite.localMedia, { address: "192.0.2.10", port: 41234 });
 
   const bye = [
     "BYE sip:dji4g SIP/2.0", "Via: SIP/2.0/UDP 127.0.0.1:60001;branch=z9hG4bK-bye",

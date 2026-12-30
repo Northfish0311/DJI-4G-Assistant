@@ -91,10 +91,12 @@ class SipGatewayEndpoint {
     }
     const number = sipUriUser(message.uri);
     if (!/^\+?[0-9*#]{3,24}$/.test(number)) return buildSipResponse(message, 404, { headers: { Allow: ALLOW } });
+    const offer = parseSdp(message.body);
+    if (!offer || !offer.pcmu) return buildSipResponse(message, 488, { headers: { Allow: ALLOW } });
     if (!this.callHandler || typeof this.callHandler.dial !== "function") return buildSipResponse(message, 503, { headers: { Allow: ALLOW } });
     if (this.pendingInvite || this.phoneInvite) return buildSipResponse(message, 486, { headers: { Allow: ALLOW } });
     const toTag = crypto.randomBytes(8).toString("hex");
-    const transaction = { latest: "", message, rinfo, number, toTag, branch, state: "trying" };
+    const transaction = { latest: "", message, rinfo, number, toTag, branch, state: "trying", remoteMedia: { address: offer.address, port: offer.port } };
     transaction.latest = buildSipResponse(message, 100);
     if (branch) this.inviteTransactions.set(branch, transaction);
     this.pendingInvite = transaction;
@@ -195,17 +197,18 @@ class SipGatewayEndpoint {
 
   // Called by the call-status loop once the outgoing module call becomes active.
   // Sends the SDP answer (PCMU/8000) on the still-pending INVITE transaction.
-  acceptInvite({ address, port, localAddress = this.advertiseHost } = {}) {
+  acceptInvite({ localAddress = this.advertiseHost, localPort } = {}) {
     const transaction = this.pendingInvite;
     if (!transaction || transaction.state !== "ringing") return false;
-    if (!address || !Number.isInteger(port) || port < 1 || port > 65535) return false;
+    if (!transaction.remoteMedia) return false;
+    if (!Number.isInteger(localPort) || localPort < 1 || localPort > 65535) return false;
     const mediaHost = localAddress || this.host;
-    transaction.media = { address, port };
+    transaction.localMedia = { address: mediaHost, port: localPort };
     transaction.state = "accepted";
     transaction.latest = buildSipResponse(transaction.message, 200, {
       toTag: transaction.toTag,
       headers: { "Content-Type": "application/sdp", Contact: `<sip:gateway@${mediaHost}:${this.port}>` },
-      body: buildAudioAnswerSdp({ address: mediaHost, port, sessionId: crypto.randomBytes(4).readUInt32BE(0) }),
+      body: buildAudioAnswerSdp({ address: mediaHost, port: localPort, sessionId: crypto.randomBytes(4).readUInt32BE(0) }),
     });
     this.send(transaction.latest, transaction.rinfo);
     return true;
