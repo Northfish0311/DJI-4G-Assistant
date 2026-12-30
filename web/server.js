@@ -2575,6 +2575,7 @@ function applySipGatewayEnvironment(config) {
 
 function saveSipGatewayConfig(config) {
   try {
+    fs.mkdirSync(dataRoot, { recursive: true });
     fs.writeFileSync(path.join(dataRoot, "sip-gateway.json"), JSON.stringify({ version: 1, ...config }, null, 2), { encoding: "utf8", mode: 0o600 });
     return true;
   } catch (error) {
